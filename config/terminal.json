@@ -1,0 +1,331 @@
+{
+    "globais": {
+        "theme": "Grafite",
+        "showTabsInTitlebar": true,
+        "alwaysShowTabs": true,
+        "tabWidthMode": "titleLength",
+        "initialCols": 120,
+        "initialRows": 32,
+        "centerOnLaunch": true,
+        "snapToGridOnResize": true,
+        "copyOnSelect": true,
+        "copyFormatting": "none",
+        "trimPaste": true
+    },
+    "globaisSeAusente": {
+        "language": "pt-BR",
+        "firstWindowPreference": "persistedWindowLayout"
+    },
+    "padroes": {
+        "colorScheme": "Grafite",
+        "intenseTextStyle": "bright",
+        "font": {
+            "face": "GeistMono Nerd Font, Cascadia Mono",
+            "size": 11,
+            "weight": "normal",
+            "cellHeight": "1.25",
+            "builtinGlyphs": true
+        },
+        "padding": "18, 14",
+        "cursorShape": "bar",
+        "opacity": 100,
+        "useAcrylic": false,
+        "scrollbarState": "hidden",
+        "autoMarkPrompts": true,
+        "adjustIndistinguishableColors": "indexed",
+        "historySize": 20000,
+        "bellStyle": [
+            "window",
+            "taskbar"
+        ],
+        "unfocusedAppearance": {
+            "background": "#161618"
+        }
+    },
+    "perfis": [
+        {
+            "guid": "{POWERSHELL}",
+            "commandline": "pwsh.exe -NoLogo",
+            "startingDirectory": "%USERPROFILE%",
+            "hidden": false,
+            "seNovo": {
+                "name": "PowerShell",
+                "source": "Windows.Terminal.PowershellCore"
+            }
+        },
+        {
+            "guid": "{380376eb-f9f5-4d37-ab7f-8cdf537de354}",
+            "name": "PowerShell · admin",
+            "commandline": "pwsh.exe -NoLogo",
+            "elevate": true,
+            "icon": "🛡️",
+            "tabColor": "#FF453A",
+            "startingDirectory": "%USERPROFILE%"
+        },
+        {
+            "guid": "{fcfa3686-6a35-4c97-aa3d-85520e834973}",
+            "name": "Projetos",
+            "commandline": "pwsh.exe -NoLogo",
+            "icon": "🚀",
+            "tabColor": "#0A84FF",
+            "startingDirectory": "%USERPROFILE%\\Projetos"
+        },
+        {
+            "guid": "{24e68644-9a30-4516-96b9-2a97c37df636}",
+            "name": "Trabalho",
+            "commandline": "pwsh.exe -NoLogo",
+            "icon": "💼",
+            "tabColor": "#BF5AF2",
+            "startingDirectory": "%USERPROFILE%\\Trabalho"
+        },
+        {
+            "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+            "commandline": "powershell.exe -NoLogo",
+            "seNovo": {
+                "name": "Windows PowerShell 5.1"
+            }
+        }
+    ],
+    "esquemas": [
+        {
+            "name": "Grafite",
+            "background": "#1C1C1E",
+            "foreground": "#E5E5EA",
+            "cursorColor": "#0A84FF",
+            "selectionBackground": "#3F638B",
+            "black": "#2C2C2E",
+            "red": "#FF453A",
+            "green": "#30D158",
+            "yellow": "#FFD60A",
+            "blue": "#0A84FF",
+            "purple": "#BF5AF2",
+            "cyan": "#64D2FF",
+            "white": "#D1D1D6",
+            "brightBlack": "#8E8E93",
+            "brightRed": "#FF6961",
+            "brightGreen": "#5BE37D",
+            "brightYellow": "#FFE066",
+            "brightBlue": "#409CFF",
+            "brightPurple": "#DA8FFF",
+            "brightCyan": "#8FDFFF",
+            "brightWhite": "#FFFFFF"
+        }
+    ],
+    "temas": [
+        {
+            "name": "Grafite",
+            "window": {
+                "applicationTheme": "dark",
+                "useMica": false
+            },
+            "tabRow": {
+                "background": "terminalBackground",
+                "unfocusedBackground": "#161618FF"
+            },
+            "tab": {
+                "background": "terminalBackground",
+                "unfocusedBackground": "#00000000",
+                "showCloseButton": "hover"
+            }
+        }
+    ],
+    "acoes": [
+        {
+            "command": "togglePaneZoom",
+            "id": "User.Terminimal.ZoomPainel"
+        },
+        {
+            "command": {
+                "action": "scrollToMark",
+                "direction": "previous"
+            },
+            "id": "User.Terminimal.ComandoAnterior"
+        },
+        {
+            "command": {
+                "action": "scrollToMark",
+                "direction": "next"
+            },
+            "id": "User.Terminimal.ProximoComando"
+        },
+        {
+            "command": {
+                "action": "exportBuffer"
+            },
+            "id": "User.Terminimal.SalvarTela",
+            "name": "Salvar o conteúdo da tela em arquivo"
+        },
+        {
+            "command": {
+                "action": "splitPane",
+                "split": "right",
+                "splitMode": "duplicate"
+            },
+            "id": "User.Terminimal.DividirDireita"
+        },
+        {
+            "command": {
+                "action": "splitPane",
+                "split": "down",
+                "splitMode": "duplicate",
+                "size": 0.35
+            },
+            "id": "User.Terminimal.DividirAbaixo"
+        },
+        {
+            "name": "Layout · sustentação",
+            "id": "User.Terminimal.LayoutSustentacao",
+            "command": {
+                "action": "multipleActions",
+                "actions": [
+                    {
+                        "action": "newTab",
+                        "profile": "Trabalho",
+                        "tabTitle": "Sustentação"
+                    },
+                    {
+                        "action": "splitPane",
+                        "split": "down",
+                        "size": 0.35,
+                        "profile": "Trabalho"
+                    },
+                    {
+                        "action": "moveFocus",
+                        "direction": "up"
+                    }
+                ]
+            }
+        },
+        {
+            "command": {
+                "action": "sendInput",
+                "input": "git log --oneline --graph -15"
+            },
+            "name": "Git · últimos 15 commits",
+            "id": "User.Terminimal.Snippet.GitLog"
+        },
+        {
+            "command": {
+                "action": "sendInput",
+                "input": "winget upgrade --all"
+            },
+            "name": "Sistema · atualizar programas",
+            "id": "User.Terminimal.Snippet.Atualizar"
+        },
+        {
+            "command": {
+                "action": "sendInput",
+                "input": "testa <SERVIDOR> 443"
+            },
+            "name": "Rede · testar porta 443",
+            "id": "User.Terminimal.Snippet.TestaPorta"
+        },
+        {
+            "command": {
+                "action": "sendInput",
+                "input": "rg -i \"error|exception\" .\\logs"
+            },
+            "name": "Logs · buscar erros na pasta logs",
+            "id": "User.Terminimal.Snippet.ErrosLog"
+        },
+        {
+            "command": {
+                "action": "sendInput",
+                "input": "backup-terminal"
+            },
+            "name": "Terminal · fazer backup da configuração",
+            "id": "User.Terminimal.Snippet.Backup"
+        }
+    ],
+    "atalhos": [
+        {
+            "id": "User.Terminimal.ZoomPainel",
+            "keys": "ctrl+shift+z"
+        },
+        {
+            "id": "User.Terminimal.ComandoAnterior",
+            "keys": "ctrl+up"
+        },
+        {
+            "id": "User.Terminimal.ProximoComando",
+            "keys": "ctrl+down"
+        },
+        {
+            "id": "User.Terminimal.SalvarTela",
+            "keys": "ctrl+shift+s"
+        },
+        {
+            "id": "User.Terminimal.DividirDireita",
+            "keys": "alt+shift+plus"
+        },
+        {
+            "id": "User.Terminimal.DividirAbaixo",
+            "keys": "alt+shift+minus"
+        },
+        {
+            "id": "User.Terminimal.LayoutSustentacao",
+            "keys": "ctrl+shift+l"
+        }
+    ],
+    "acoesAntigas": [
+        "User.ZoomPainel",
+        "User.ComandoAnterior",
+        "User.ProximoComando",
+        "User.SalvarTela",
+        "User.DividirDireita",
+        "User.DividirAbaixo",
+        "User.LayoutSustentacao",
+        "User.Snippet.GitLog",
+        "User.Snippet.Atualizar",
+        "User.Snippet.TestaPorta",
+        "User.Snippet.ErrosLog",
+        "User.Grafite.ZoomPainel",
+        "User.Grafite.ComandoAnterior",
+        "User.Grafite.ProximoComando",
+        "User.Grafite.SalvarTela",
+        "User.Grafite.DividirDireita",
+        "User.Grafite.DividirAbaixo",
+        "User.Grafite.LayoutSustentacao",
+        "User.Grafite.Snippet.GitLog",
+        "User.Grafite.Snippet.Atualizar",
+        "User.Grafite.Snippet.TestaPorta",
+        "User.Grafite.Snippet.ErrosLog",
+        "User.Grafite.Snippet.Backup"
+    ],
+    "menuNovaAba": [
+        {
+            "type": "profile",
+            "profile": "{POWERSHELL}"
+        },
+        {
+            "type": "profile",
+            "profile": "{fcfa3686-6a35-4c97-aa3d-85520e834973}"
+        },
+        {
+            "type": "profile",
+            "profile": "{24e68644-9a30-4516-96b9-2a97c37df636}"
+        },
+        {
+            "type": "separator"
+        },
+        {
+            "type": "profile",
+            "profile": "{380376eb-f9f5-4d37-ab7f-8cdf537de354}"
+        },
+        {
+            "type": "separator"
+        },
+        {
+            "type": "folder",
+            "name": "Outros shells",
+            "entries": [
+                {
+                    "type": "remainingProfiles"
+                }
+            ]
+        }
+    ],
+    "fontesDesativadas": [
+        "Windows.Terminal.Azure"
+    ]
+}

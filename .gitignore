@@ -1,0 +1,16 @@
+# Execução
+scripts/logs/
+tests/resultado-*
+relatorios/
+
+# Pacotes montados
+dist/
+
+# Python (ferramenta dos guias em PDF)
+__pycache__/
+*.pyc
+
+# Windows e macOS
+Thumbs.db
+desktop.ini
+.DS_Store

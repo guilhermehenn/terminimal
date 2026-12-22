@@ -1,0 +1,29 @@
+Terminimal 1.1.0 · o terminal do Windows 11, pronto em um clique
+=================================================================
+
+Deixa o Terminal do Windows 11 pronto para trabalhar: visual escuro (esquema
+Grafite), PowerShell 7 com o prompt do Oh My Posh, a fonte GeistMono Nerd Font,
+sugestões de comando, atalhos, ferramentas de linha de comando e um backup
+semanal da configuração.
+
+ANTES DE TUDO
+  Extraia o ZIP inteiro: botão direito no terminimal.zip > Extrair Tudo > Extrair.
+  Não rode os arquivos .bat de dentro do ZIP.
+
+INSTALAR
+  Abra o guia "Como instalar.pdf" e siga os passos.
+  Resumo: dois cliques em instalar.bat, digite 1 (Completa) e aperte Enter.
+
+CONFERIR
+  Dois cliques em verificar.bat. No fim deve aparecer "Tudo certo".
+
+DESINSTALAR
+  Abra o guia "Como desinstalar.pdf".
+  Resumo: dois cliques em desinstalar.bat e escolha o que remover.
+
+AJUDA
+  Cada execução grava um registro na pasta scripts\logs.
+  Envie o arquivo mais recente para quem for ajudar.
+  Problemas e ideias: https://github.com/guilhermehenn/terminimal/issues
+
+Licença MIT. Veja o arquivo LICENSE.

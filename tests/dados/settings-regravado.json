@@ -1,0 +1,373 @@
+{
+    "$help": "https://aka.ms/terminal-documentation",
+    "$schema": "https://aka.ms/terminal-profiles-schema",
+    "actions":
+    [
+        {
+            "command":
+            {
+                "action": "multipleActions",
+                "actions":
+                [
+                    {
+                        "action": "newTab",
+                        "profile": "Trabalho",
+                        "tabTitle": "Sustenta\u00e7\u00e3o"
+                    },
+                    {
+                        "action": "splitPane",
+                        "profile": "Trabalho",
+                        "size": 0.35,
+                        "split": "down"
+                    },
+                    {
+                        "action": "moveFocus",
+                        "direction": "up"
+                    }
+                ]
+            },
+            "id": "User.Terminimal.LayoutSustentacao",
+            "name": "Layout \u00b7 sustenta\u00e7\u00e3o"
+        },
+        {
+            "command": "togglePaneZoom",
+            "id": "User.Terminimal.ZoomPainel"
+        },
+        {
+            "command":
+            {
+                "action": "sendInput",
+                "input": "backup-terminal"
+            },
+            "id": "User.Terminimal.Snippet.Backup",
+            "name": "Terminal \u00b7 fazer backup da configura\u00e7\u00e3o"
+        },
+        {
+            "command":
+            {
+                "action": "sendInput",
+                "input": "git log --oneline --graph -15"
+            },
+            "id": "User.Terminimal.Snippet.GitLog",
+            "name": "Git \u00b7 \u00faltimos 15 commits"
+        },
+        {
+            "command":
+            {
+                "action": "scrollToMark",
+                "direction": "previous"
+            },
+            "id": "User.Terminimal.ComandoAnterior"
+        },
+        {
+            "command":
+            {
+                "action": "splitPane",
+                "split": "right",
+                "splitMode": "duplicate"
+            },
+            "id": "User.Terminimal.DividirDireita"
+        },
+        {
+            "command":
+            {
+                "action": "scrollToMark",
+                "direction": "next"
+            },
+            "id": "User.Terminimal.ProximoComando"
+        },
+        {
+            "command":
+            {
+                "action": "exportBuffer"
+            },
+            "id": "User.Terminimal.SalvarTela",
+            "name": "Salvar o conte\u00fado da tela em arquivo"
+        },
+        {
+            "command":
+            {
+                "action": "splitPane",
+                "size": 0.35,
+                "split": "down",
+                "splitMode": "duplicate"
+            },
+            "id": "User.Terminimal.DividirAbaixo"
+        },
+        {
+            "command":
+            {
+                "action": "sendInput",
+                "input": "winget upgrade --all"
+            },
+            "id": "User.Terminimal.Snippet.Atualizar",
+            "name": "Sistema \u00b7 atualizar programas"
+        },
+        {
+            "command":
+            {
+                "action": "sendInput",
+                "input": "testa <SERVIDOR> 443"
+            },
+            "id": "User.Terminimal.Snippet.TestaPorta",
+            "name": "Rede \u00b7 testar porta 443"
+        },
+        {
+            "command":
+            {
+                "action": "sendInput",
+                "input": "rg -i \"error|exception\" .\\logs"
+            },
+            "id": "User.Terminimal.Snippet.ErrosLog",
+            "name": "Logs \u00b7 buscar erros na pasta logs"
+        }
+    ],
+    "alwaysShowTabs": true,
+    "centerOnLaunch": true,
+    "copyFormatting": "none",
+    "copyOnSelect": true,
+    "defaultProfile": "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
+    "disabledProfileSources":
+    [
+        "Windows.Terminal.Azure"
+    ],
+    "firstWindowPreference": "persistedLayoutAndContent",
+    "initialCols": 120,
+    "initialRows": 32,
+    "keybindings":
+    [
+        {
+            "id": "Terminal.CopyToClipboard",
+            "keys": "ctrl+c"
+        },
+        {
+            "id": "Terminal.PasteFromClipboard",
+            "keys": "ctrl+v"
+        },
+        {
+            "id": "User.Terminimal.ZoomPainel",
+            "keys": "ctrl+shift+z"
+        },
+        {
+            "id": "User.Terminimal.ProximoComando",
+            "keys": "ctrl+down"
+        },
+        {
+            "id": "Terminal.DuplicatePaneAuto",
+            "keys": "alt+shift+d"
+        },
+        {
+            "id": "User.Terminimal.SalvarTela",
+            "keys": "ctrl+shift+s"
+        },
+        {
+            "id": "User.Terminimal.ComandoAnterior",
+            "keys": "ctrl+up"
+        },
+        {
+            "id": "User.Terminimal.DividirDireita",
+            "keys": "alt+shift+plus"
+        },
+        {
+            "id": "User.Terminimal.DividirAbaixo",
+            "keys": "alt+shift+minus"
+        },
+        {
+            "id": "User.Terminimal.LayoutSustentacao",
+            "keys": "ctrl+shift+l"
+        }
+    ],
+    "language": "pt-BR",
+    "newTabMenu":
+    [
+        {
+            "icon": null,
+            "profile": "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
+            "type": "profile"
+        },
+        {
+            "icon": null,
+            "profile": "{fcfa3686-6a35-4c97-aa3d-85520e834973}",
+            "type": "profile"
+        },
+        {
+            "icon": null,
+            "profile": "{24e68644-9a30-4516-96b9-2a97c37df636}",
+            "type": "profile"
+        },
+        {
+            "type": "separator"
+        },
+        {
+            "icon": null,
+            "profile": "{380376eb-f9f5-4d37-ab7f-8cdf537de354}",
+            "type": "profile"
+        },
+        {
+            "type": "separator"
+        },
+        {
+            "allowEmpty": false,
+            "entries":
+            [
+                {
+                    "type": "remainingProfiles"
+                }
+            ],
+            "icon": null,
+            "inline": "never",
+            "name": "Outros shells",
+            "type": "folder"
+        }
+    ],
+    "profiles":
+    {
+        "defaults":
+        {
+            "adjustIndistinguishableColors": "indexed",
+            "autoMarkPrompts": true,
+            "bellStyle":
+            [
+                "window",
+                "taskbar"
+            ],
+            "colorScheme": "Grafite",
+            "cursorShape": "bar",
+            "font":
+            {
+                "builtinGlyphs": true,
+                "cellHeight": "1.25",
+                "face": "GeistMono Nerd Font, Cascadia Mono",
+                "size": 11,
+                "weight": "normal"
+            },
+            "historySize": 20000,
+            "intenseTextStyle": "bright",
+            "opacity": 100,
+            "padding": "18, 14",
+            "scrollbarState": "hidden",
+            "unfocusedAppearance":
+            {
+                "background": "#161618"
+            },
+            "useAcrylic": false
+        },
+        "list":
+        [
+            {
+                "commandline": "powershell.exe -NoLogo",
+                "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+                "hidden": false,
+                "name": "Windows PowerShell"
+            },
+            {
+                "commandline": "%SystemRoot%\\System32\\cmd.exe",
+                "guid": "{0caa0dad-35be-5f56-a8ff-afceeeaa6101}",
+                "hidden": false,
+                "name": "Prompt de comando"
+            },
+            {
+                "commandline": "pwsh.exe -NoLogo",
+                "guid": "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
+                "hidden": false,
+                "name": "PowerShell",
+                "source": "Windows.Terminal.PowershellCore",
+                "startingDirectory": "%USERPROFILE%"
+            },
+            {
+                "guid": "{b453ae62-4e3d-5e58-b989-0a998ec441b8}",
+                "hidden": false,
+                "name": "Azure Cloud Shell",
+                "source": "Windows.Terminal.Azure"
+            },
+            {
+                "guid": "{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}",
+                "hidden": false,
+                "name": "Git Bash",
+                "source": "Git"
+            },
+            {
+                "commandline": "pwsh.exe -NoLogo",
+                "elevate": true,
+                "guid": "{380376eb-f9f5-4d37-ab7f-8cdf537de354}",
+                "icon": "\ud83d\udee1\ufe0f",
+                "name": "PowerShell \u00b7 admin",
+                "startingDirectory": "%USERPROFILE%",
+                "tabColor": "#FF453A"
+            },
+            {
+                "commandline": "pwsh.exe -NoLogo",
+                "guid": "{fcfa3686-6a35-4c97-aa3d-85520e834973}",
+                "icon": "\ud83d\ude80",
+                "name": "Projetos",
+                "startingDirectory": "%USERPROFILE%\\Projetos",
+                "tabColor": "#0A84FF"
+            },
+            {
+                "commandline": "pwsh.exe -NoLogo",
+                "guid": "{24e68644-9a30-4516-96b9-2a97c37df636}",
+                "icon": "\ud83d\udcbc",
+                "name": "Trabalho",
+                "startingDirectory": "%USERPROFILE%\\Trabalho",
+                "tabColor": "#BF5AF2"
+            }
+        ]
+    },
+    "schemes":
+    [
+        {
+            "background": "#1C1C1E",
+            "black": "#2C2C2E",
+            "blue": "#0A84FF",
+            "brightBlack": "#8E8E93",
+            "brightBlue": "#409CFF",
+            "brightCyan": "#8FDFFF",
+            "brightGreen": "#5BE37D",
+            "brightPurple": "#DA8FFF",
+            "brightRed": "#FF6961",
+            "brightWhite": "#FFFFFF",
+            "brightYellow": "#FFE066",
+            "cursorColor": "#0A84FF",
+            "cyan": "#64D2FF",
+            "foreground": "#E5E5EA",
+            "green": "#30D158",
+            "name": "Grafite",
+            "purple": "#BF5AF2",
+            "red": "#FF453A",
+            "selectionBackground": "#3F638B",
+            "white": "#D1D1D6",
+            "yellow": "#FFD60A"
+        }
+    ],
+    "showTabsInTitlebar": true,
+    "snapToGridOnResize": true,
+    "tabWidthMode": "titleLength",
+    "theme": "Grafite",
+    "themes":
+    [
+        {
+            "name": "Grafite",
+            "tab":
+            {
+                "background": "terminalBackground",
+                "iconStyle": "default",
+                "showCloseButton": "hover",
+                "unfocusedBackground": "#00000000"
+            },
+            "tabRow":
+            {
+                "background": "terminalBackground",
+                "unfocusedBackground": "#161618FF"
+            },
+            "window":
+            {
+                "applicationTheme": "dark",
+                "experimental.rainbowFrame": false,
+                "frame": null,
+                "unfocusedFrame": null,
+                "useMica": false
+            }
+        }
+    ],
+    "trimPaste": true
+}

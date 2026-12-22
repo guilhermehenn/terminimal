@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  versao:
+    name: Versão e arquivos
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Versão igual no script, no LEIA-ME e no CHANGELOG
+        run: |
+          v="$(sed -n "s/^function Get-TerminimalVersao { return '\(.*\)' }.*/\1/p" scripts/lib/terminimal.ps1 | tr -d '\r')"
+          [ -n "$v" ] || { echo "::error file=scripts/lib/terminimal.ps1::Get-TerminimalVersao não encontrada"; exit 1; }
+          falha=0
+          head -1 LEIA-ME.txt | grep -q "^Terminimal $v " || { echo "::error file=LEIA-ME.txt::LEIA-ME.txt não está na versão $v"; falha=1; }
+          grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error file=CHANGELOG.md::CHANGELOG.md sem a versão $v"; falha=1; }
+          [ "$falha" = 0 ]
+      - name: Os guias em PDF estão no repositório
+        run: |
+          for f in docs/guias/como-instalar.pdf docs/guias/como-desinstalar.pdf; do
+            test -s "$f" || { echo "::error::Falta $f (python .github/scripts/guias_pdf.py)"; exit 1; }
+          done
+
+  testes:
+    name: Testes (${{ matrix.shell == 'pwsh' && 'PowerShell 7' || 'Windows PowerShell 5.1' }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: PSScriptAnalyzer
+        shell: ${{ matrix.shell }}
+        run: |
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
+
+      - name: Testes
+        shell: ${{ matrix.shell }}
+        run: ./tests/executar.ps1
+
+      - name: Resultados
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: resultado-${{ matrix.shell }}
+          path: |
+            tests/resultado-*
+            scripts/logs/
+          if-no-files-found: ignore
+
+  instalador:
+    name: Instalador e desinstalador (pasta de teste)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Ajuda
+        shell: cmd
+        run: |
+          instalar.bat -Ajuda
+          desinstalar.bat -Ajuda
+          verificar.bat -Ajuda
+
+      - name: Diagnóstico da máquina do CI (não muda nada)
+        shell: cmd
+        run: instalar.bat -Modo diagnostico -Sim
+
+      - name: Pasta de teste
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_ENV -Value "TERMINIMAL_SANDBOX=$env:RUNNER_TEMP\terminimal"
+
+      - name: Configuração na pasta de teste
+        shell: cmd
+        run: instalar.bat -Modo config -Sim
+
+      - name: Configuração de novo (não pode mudar nada)
+        shell: pwsh
+        run: |
+          $settings = Join-Path $env:TERMINIMAL_SANDBOX 'terminal\settings.json'
+          $antes = Get-FileHash $settings
+          & cmd /c instalar.bat -Modo config -Sim
+          if ($LASTEXITCODE -ne 0) { throw "instalar.bat saiu com $LASTEXITCODE" }
+          if ((Get-FileHash $settings).Hash -ne $antes.Hash) { throw 'O settings.json mudou na segunda execução.' }
+
+      - name: Diagnóstico na pasta de teste
+        shell: cmd
+        run: instalar.bat -Modo diagnostico -Sim
+
+      - name: Desfazer
+        shell: pwsh
+        run: |
+          & cmd /c instalar.bat -Modo desfazer -Sim
+          if ($LASTEXITCODE -ne 0) { throw "instalar.bat saiu com $LASTEXITCODE" }
+          if (Test-Path (Join-Path $env:TERMINIMAL_SANDBOX 'terminal\settings.json')) { throw 'O desfazer não tirou o settings.json criado pelo instalador.' }
+
+      - name: Desinstalar na pasta de teste
+        shell: pwsh
+        run: |
+          & cmd /c instalar.bat -Modo config -Sim
+          if ($LASTEXITCODE -ne 0) { throw "instalar.bat saiu com $LASTEXITCODE" }
+          & cmd /c desinstalar.bat -Modo tudo -Sim
+          if ($LASTEXITCODE -ne 0) { throw "desinstalar.bat saiu com $LASTEXITCODE" }
+          foreach ($resto in 'terminal\settings.json', 'config-terminal', 'dados') {
+            if (Test-Path (Join-Path $env:TERMINIMAL_SANDBOX $resto)) { throw "O desinstalador deixou $resto." }
+          }
+          if (-not (Get-ChildItem (Join-Path $env:TERMINIMAL_SANDBOX 'backups') -Filter 'antes-de-desinstalar_*.zip')) { throw 'O desinstalador não guardou a cópia em ZIP.' }
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-instalador
+          path: scripts/logs/
+          if-no-files-found: ignore

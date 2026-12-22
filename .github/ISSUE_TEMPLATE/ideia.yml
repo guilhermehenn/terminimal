@@ -1,0 +1,29 @@
+name: Idea / Ideia
+description: Something Terminimal could do or do better. / Algo que o Terminimal poderia fazer ou fazer melhor.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: What problem does it solve? / Que problema resolve?
+      description: What you try to do today and what gets in the way. / O que você tenta fazer hoje e o que atrapalha.
+    validations:
+      required: true
+  - type: textarea
+    id: ideia
+    attributes:
+      label: How would it work? / Como funcionaria?
+      description: What you would see on the screen or in the Terminal. / O que você veria na tela ou no Terminal.
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternatives you considered / Alternativas que você pensou
+  - type: checkboxes
+    id: confere
+    attributes:
+      label: Before sending / Antes de enviar
+      options:
+        - label: I searched the open issues and nobody asked for this yet. / Procurei nas issues abertas e ninguém pediu isso ainda.
+          required: true

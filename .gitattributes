@@ -1,0 +1,15 @@
+# Os .ps1 e os .bat vão para o Windows com CRLF, e o LEIA-ME também (é aberto no Bloco de Notas).
+# No repositório tudo fica com LF; o Git troca na hora de baixar, em qualquer sistema.
+* text=auto
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.txt text eol=crlf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.py text eol=lf
+*.svg text eol=lf
+*.png binary
+*.ico binary
+*.pdf binary
+*.zip binary

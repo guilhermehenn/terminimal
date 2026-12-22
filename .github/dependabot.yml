@@ -1,0 +1,9 @@
+# Atualizações automáticas das GitHub Actions usadas no CI e na release.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci

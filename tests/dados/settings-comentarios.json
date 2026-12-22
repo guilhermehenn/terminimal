@@ -1,0 +1,43 @@
+// settings.json de exemplo: comentários, vírgulas sobrando e um perfil do usuário,
+// como o Windows Terminal aceita. Usado pelos testes.
+{
+    "$schema": "https://aka.ms/terminal-profiles-schema",
+    "defaultProfile": "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
+    /* opções gerais */
+    "copyOnSelect": false,
+    "wordDelimiters": " /\\()\"'-.,:;<>~!@#$%^&*|+=[]{}~?\u2502",
+    "profiles": {
+        "defaults": { "font": { "size": 12 }, "historySize": 5000 },
+        "list": [
+            {
+                "guid": "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
+                "name": "PowerShell",
+                "source": "Windows.Terminal.PowershellCore",
+                "icon": "https://exemplo.com.br/icone.png", // não é comentário: está dentro do texto
+                "hidden": false,
+            },
+            {
+                "guid": "{2c4de342-38b7-51cf-b940-2309a097f518}",
+                "name": "Ubuntu",
+                "source": "Windows.Terminal.Wsl",
+                "hidden": false
+            },
+        ]
+    },
+    "schemes": [
+        { "name": "Meu Esquema", "background": "#000000", "foreground": "#FFFFFF" },
+        { "name": "Grafite", "background": "#123456", "foreground": "#FFFFFF" }
+    ],
+    "actions": [
+        { "command": { "action": "copy", "singleLine": false }, "id": "User.copy.644BA8F2" },
+        { "command": "find", "id": "User.find" },
+        { "command": "togglePaneZoom", "id": "User.ZoomPainel" },
+        { "command": "toggleFocusMode", "keys": [ "ctrl+shift+s", "f11" ] }
+    ],
+    "keybindings": [
+        { "id": "User.copy.644BA8F2", "keys": "ctrl+c" },
+        { "id": "User.find", "keys": "ctrl+shift+z" },
+        { "id": "User.ZoomPainel", "keys": "ctrl+alt+z" },
+    ],
+    "disabledProfileSources": [ "Windows.Terminal.Azure" ]
+}

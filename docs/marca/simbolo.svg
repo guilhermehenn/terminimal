@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Terminimal">
+  <title>Terminimal</title>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#1C1C1E"/>
+  <rect x="9" y="9" width="238" height="238" rx="55" fill="none" stroke="#3A3A3C" stroke-width="2"/>
+  <path d="M80 84 L126 128 L80 172" fill="none" stroke="#FFD60A" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="142" y="154" width="42" height="18" rx="5" fill="#E5E5EA"/>
+</svg>

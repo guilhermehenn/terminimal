@@ -1,0 +1,175 @@
+name: Release
+
+# Publica uma versão a partir da tag vX.Y.Z, em três etapas:
+# 1. Montar (Ubuntu): confere se a tag bate com a versão do script, do LEIA-ME e do CHANGELOG e monta
+#    terminimal-X.Y.Z.zip (só o que o usuário final usa, dentro da pasta terminimal) e uma cópia
+#    igual, terminimal.zip, para o link fixo do README, com o SHA256SUMS.txt e as notas do CHANGELOG.
+# 2. Testar o ZIP (Windows): extrai e roda a ajuda dos três .bat, o instalador e o desinstalador numa
+#    pasta de teste, no Windows PowerShell 5.1 e no PowerShell 7.
+# 3. Publicar: gera o atestado de origem dos ZIPs e cria a release.
+# Para publicar: git tag -a vX.Y.Z -m "Terminimal X.Y.Z" e git push origin vX.Y.Z.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+# Uma execução de cada vez; a seguinte espera a anterior terminar.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  pacote:
+    name: Montar o ZIP
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: A tag bate com a versão
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          falha=0
+          grep -q "^function Get-TerminimalVersao { return '$v' }" scripts/lib/terminimal.ps1 || { echo "::error file=scripts/lib/terminimal.ps1::Get-TerminimalVersao não é $v"; falha=1; }
+          head -1 LEIA-ME.txt | grep -q "^Terminimal $v " || { echo "::error file=LEIA-ME.txt::LEIA-ME.txt não é $v"; falha=1; }
+          grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error file=CHANGELOG.md::CHANGELOG.md sem a versão $v"; falha=1; }
+          [ "$falha" = 0 ]
+
+      # O checkout põe CRLF nos .ps1, nos .bat e no LEIA-ME (.gitattributes), como o Windows espera.
+      - name: Pacote para quem usa (sem testes nem CI)
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          p=dist/terminimal
+          mkdir -p "$p"
+          cp instalar.bat desinstalar.bat verificar.bat LEIA-ME.txt LICENSE "$p/"
+          cp -r scripts config "$p/"
+          cp docs/guias/como-instalar.pdf "$p/Como instalar.pdf"
+          cp docs/guias/como-desinstalar.pdf "$p/Como desinstalar.pdf"
+          for f in "$p"/*.bat "$p"/LEIA-ME.txt "$p"/scripts/*.ps1 "$p"/scripts/lib/*.ps1; do
+            grep -q $'\r$' "$f" || { echo "::error::$f sem CRLF"; exit 1; }
+          done
+          for f in "$p"/scripts/*.ps1 "$p"/scripts/lib/*.ps1 "$p"/config/*.ps1; do
+            [ "$(head -c3 "$f" | od -An -tx1 | tr -d ' ')" = "efbbbf" ] || { echo "::error::$f sem BOM"; exit 1; }
+          done
+          # Duas cópias iguais: a com versão, para quem guarda, e a terminimal.zip, para o link fixo
+          # do README (releases/latest/download/terminimal.zip).
+          (cd dist && zip -q -r -X "terminimal-$v.zip" terminimal && cp "terminimal-$v.zip" terminimal.zip \
+            && sha256sum "terminimal-$v.zip" terminimal.zip > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+          rm -rf "$p"
+
+      # A seção da versão no CHANGELOG, com cada parágrafo e item numa linha só: na página de
+      # Releases, o GitHub mostra cada quebra de linha como quebra de verdade.
+      - name: Notas da versão (do CHANGELOG)
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '
+            function sai() { if (buf != "") print buf; buf = "" }
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            !on { next }
+            /^## / || /^\[[^]]+\]: / { exit }
+            /^[[:space:]]*(```|~~~)/ { sai(); print; cod = !cod; next }
+            cod { print; next }
+            /^[[:space:]]*$/ { sai(); if (saiu) vazio = 1; next }
+            {
+              if (vazio) { print ""; vazio = 0 }
+              saiu = 1
+              if (buf == "" || $0 ~ /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || $0 ~ /^(#|>|\|)/ || buf ~ /^(#|\|)/) { sai(); buf = $0; next }
+              linha = $0; sub(/^[[:space:]]+/, "", linha); buf = buf " " linha
+            }
+            END { sai() }
+          ' CHANGELOG.md > dist/notas.md
+          test -s dist/notas.md || { echo "::error::CHANGELOG.md sem notas para $v"; exit 1; }
+          # shellcheck disable=SC2016 # as crases são literais: viram código na página da versão
+          {
+            printf '\n---\n\n'
+            printf 'Confira o pacote: `(Get-FileHash terminimal-%s.zip).Hash` deve dar o valor do `SHA256SUMS.txt`.\n' "$v"
+            printf 'Verify the download: `(Get-FileHash terminimal-%s.zip).Hash` should match `SHA256SUMS.txt`.\n' "$v"
+          } >> dist/notas.md
+
+      - name: Guardar o pacote
+        uses: actions/upload-artifact@v7
+        with:
+          name: terminimal-zip
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  testar:
+    name: Testar o ZIP no Windows
+    needs: pacote
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: terminimal-zip
+          path: dist
+
+      - name: Extrair e rodar a ajuda
+        shell: pwsh
+        run: |
+          Expand-Archive -Path dist\terminimal.zip -DestinationPath "$env:RUNNER_TEMP\zip"
+          $pasta = Join-Path $env:RUNNER_TEMP 'zip\terminimal'
+          foreach ($f in 'instalar.bat', 'desinstalar.bat', 'verificar.bat', 'LEIA-ME.txt', 'LICENSE', 'Como instalar.pdf', 'Como desinstalar.pdf') {
+            if (-not (Test-Path (Join-Path $pasta $f))) { throw "Falta $f no ZIP." }
+          }
+          if (Test-Path (Join-Path $pasta 'tests')) { throw 'A pasta tests não deveria estar no ZIP.' }
+          Add-Content -Path $env:GITHUB_ENV -Value "PASTA=$pasta"
+          Add-Content -Path $env:GITHUB_ENV -Value "CI=1"
+          foreach ($bat in 'instalar.bat', 'desinstalar.bat', 'verificar.bat') {
+            & cmd /c (Join-Path $pasta $bat) -Ajuda | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "$bat -Ajuda saiu com $LASTEXITCODE" }
+          }
+
+      - name: Instalar e desinstalar numa pasta de teste (5.1 e 7)
+        shell: pwsh
+        run: |
+          foreach ($edicao in 'powershell', 'pwsh') {
+            $env:TERMINIMAL_SANDBOX = Join-Path $env:RUNNER_TEMP "caixa-$edicao"
+            $instalar = Join-Path $env:PASTA 'scripts\instalar.ps1'
+            $desinstalar = Join-Path $env:PASTA 'scripts\desinstalar.ps1'
+            & $edicao -NoProfile -ExecutionPolicy Bypass -File $instalar -Modo config -Sim
+            if ($LASTEXITCODE -ne 0) { throw "${edicao}: instalar saiu com $LASTEXITCODE" }
+            $saida = & $edicao -NoProfile -ExecutionPolicy Bypass -File $instalar -Modo diagnostico -Sim | Out-String
+            if ($saida -notmatch 'Tudo certo') { throw "${edicao}: o diagnóstico não deu Tudo certo" }
+            & $edicao -NoProfile -ExecutionPolicy Bypass -File $desinstalar -Modo tudo -Sim
+            if ($LASTEXITCODE -ne 0) { throw "${edicao}: desinstalar saiu com $LASTEXITCODE" }
+            $saida = & $edicao -NoProfile -ExecutionPolicy Bypass -File $desinstalar -Modo tudo -Sim | Out-String
+            if ($saida -notmatch 'Nada para remover') { throw "${edicao}: sobrou algo depois de desinstalar" }
+          }
+
+  publicar:
+    name: Publicar
+    needs: [pacote, testar]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # criar a release
+      id-token: write # assinar o atestado de origem
+      attestations: write # guardar o atestado
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: terminimal-zip
+          path: dist
+
+      # Atestado de origem: prova que o ZIP saiu deste workflow, a partir desta tag.
+      # Para conferir: gh attestation verify terminimal-X.Y.Z.zip -R guilhermehenn/terminimal
+      - name: Atestado de origem dos ZIPs
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/terminimal*.zip
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "dist/terminimal-$v.zip" dist/terminimal.zip dist/SHA256SUMS.txt \
+            --title "Terminimal $v" --notes-file dist/notas.md --verify-tag
