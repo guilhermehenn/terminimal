@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -35,7 +35,7 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           falha=0
           grep -q "^function Get-TerminimalVersao { return '$v' }" scripts/lib/terminimal.ps1 || { echo "::error file=scripts/lib/terminimal.ps1::Get-TerminimalVersao não é $v"; falha=1; }
-          head -1 LEIA-ME.txt | grep -q "^Terminimal $v " || { echo "::error file=LEIA-ME.txt::LEIA-ME.txt não é $v"; falha=1; }
+          [[ "$(head -1 LEIA-ME.txt)" == "Terminimal $v "* ]] || { echo "::error file=LEIA-ME.txt::LEIA-ME.txt não é $v"; falha=1; }
           grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error file=CHANGELOG.md::CHANGELOG.md sem a versão $v"; falha=1; }
           [ "$falha" = 0 ]
 
@@ -46,7 +46,7 @@ jobs:
           p=dist/terminimal
           mkdir -p "$p"
           cp instalar.bat desinstalar.bat verificar.bat LEIA-ME.txt LICENSE "$p/"
-          cp -r scripts config "$p/"
+          cp -R scripts config "$p/"
           cp docs/guias/como-instalar.pdf "$p/Como instalar.pdf"
           cp docs/guias/como-desinstalar.pdf "$p/Como desinstalar.pdf"
           for f in "$p"/*.bat "$p"/LEIA-ME.txt "$p"/scripts/*.ps1 "$p"/scripts/lib/*.ps1; do
@@ -92,7 +92,7 @@ jobs:
           } >> dist/notas.md
 
       - name: Guardar o pacote
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: terminimal-zip
           path: dist/
@@ -105,7 +105,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: terminimal-zip
           path: dist
@@ -153,7 +153,7 @@ jobs:
       id-token: write # assinar o atestado de origem
       attestations: write # guardar o atestado
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: terminimal-zip
           path: dist
@@ -161,7 +161,7 @@ jobs:
       # Atestado de origem: prova que o ZIP saiu deste workflow, a partir desta tag.
       # Para conferir: gh attestation verify terminimal-X.Y.Z.zip -R guilhermehenn/terminimal
       - name: Atestado de origem dos ZIPs
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/terminimal*.zip
 

@@ -24,20 +24,20 @@ O hash é o começo do SHA-256 do arquivo no repositório (o deste inventário f
 | `verificar.bat` | 19 | 721 | `15f2e16aceaf` | sim | Atalho da verificação (segundo check no PC) |
 | `.github/CODEOWNERS` | 2 | 102 | `e4b940b213f8` | — | Quem revisa os pull requests |
 | `.github/PULL_REQUEST_TEMPLATE.md` | 16 | 1233 | `8b36dee4d885` | — | Modelo de pull request, em inglês e português |
-| `.github/dependabot.yml` | 9 | 225 | `8e90c3ba8283` | — | Atualização semanal das GitHub Actions |
+| `.github/dependabot.yml` | 17 | 602 | `66a044b683e7` | — | Atualização semanal das GitHub Actions |
 | `.github/ISSUE_TEMPLATE/config.yml` | 5 | 279 | `58c4ac9d4bc4` | — | Sem issue em branco; link para o relato privado de falhas |
 | `.github/ISSUE_TEMPLATE/ideia.yml` | 29 | 1093 | `01703a90bbe4` | — | Formulário de ideia, em inglês e português |
 | `.github/ISSUE_TEMPLATE/problema.yml` | 63 | 2668 | `a825644399ca` | — | Formulário de problema, em inglês e português |
 | `.github/scripts/guias_pdf.py` | 128 | 6302 | `05535106c386` | — | Gera os guias em PDF a partir do Markdown |
-| `.github/workflows/ci.yml` | 138 | 4922 | `42cec7c35321` | — | CI: testes no 5.1 e no 7, instalador e desinstalador no Windows do GitHub |
-| `.github/workflows/release.yml` | 175 | 8206 | `0a099bc22bb5` | — | Release a partir da tag: monta e testa o ZIP, SHA256SUMS.txt, atestado de origem e notas do CHANGELOG |
+| `.github/workflows/ci.yml` | 139 | 5217 | `f97edb7a75ac` | — | CI: testes no 5.1 e no 7, instalador e desinstalador no Windows do GitHub |
+| `.github/workflows/release.yml` | 175 | 8445 | `bffb01ac2075` | — | Release a partir da tag: monta e testa o ZIP, SHA256SUMS.txt, atestado de origem e notas do CHANGELOG |
 | `config/backup.ps1` | 57 | 2383 | `41c46ff91f16` | sim | Backup em ZIP da configuração (usado pela tarefa semanal) |
 | `config/grafite.omp.json` | 110 | 2864 | `8a1844c642e6` | sim | Tema do Oh My Posh (versão 4) na paleta Grafite |
 | `config/perfil.ps1` | 251 | 12780 | `ec3412f3a3ec` | sim | Perfil do PowerShell 7 (prompt, atalhos, comandos, cartão de boas-vindas) |
 | `config/terminal.json` | 331 | 9731 | `028b53261fc8` | sim | Modelo do Windows Terminal: esquema, tema, perfis, ações, atalhos, ids antigos |
 | `docs/como-desinstalar.md` | 104 | 7408 | `053b3b933eac` | — | Guia de desinstalação para leigos (vai em PDF na release) |
 | `docs/como-instalar.md` | 74 | 5730 | `29bbf3b158d0` | — | Guia de instalação para leigos (vai em PDF na release) |
-| `docs/inventario.md` | 247 | 29062 | `—` | — | Este inventário |
+| `docs/inventario.md` | 247 | 29063 | `—` | — | Este inventário |
 | `docs/revisao-1.1.md` | 60 | 4841 | `a2c60c5d87b4` | — | Achados e decisões das revisões de design, engenharia e QA |
 | `docs/guias/como-desinstalar.pdf` | — | 130609 | `54e1dd8ca7d5` | sim | Guia de desinstalação em PDF (vai no ZIP como Como desinstalar.pdf) |
 | `docs/guias/como-instalar.pdf` | — | 97227 | `6fd8a7139c96` | sim | Guia de instalação em PDF (vai no ZIP como Como instalar.pdf) |
