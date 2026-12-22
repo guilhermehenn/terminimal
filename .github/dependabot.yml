@@ -1,9 +1,17 @@
-# Atualizações automáticas das GitHub Actions usadas no CI e na release.
+# Atualizações automáticas das GitHub Actions usadas no CI e na release. As actions são fixadas
+# pelo SHA do commit, com a versão no comentário; o Dependabot troca os dois juntos.
+# cooldown: a versão nova só é proposta 7 dias depois de sair (tempo para uma versão com
+# problema ou adulterada ser retirada). As atualizações de segurança não esperam.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]

@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Versão igual no script, no LEIA-ME e no CHANGELOG
@@ -27,7 +27,7 @@ jobs:
           v="$(sed -n "s/^function Get-TerminimalVersao { return '\(.*\)' }.*/\1/p" scripts/lib/terminimal.ps1 | tr -d '\r')"
           [ -n "$v" ] || { echo "::error file=scripts/lib/terminimal.ps1::Get-TerminimalVersao não encontrada"; exit 1; }
           falha=0
-          head -1 LEIA-ME.txt | grep -q "^Terminimal $v " || { echo "::error file=LEIA-ME.txt::LEIA-ME.txt não está na versão $v"; falha=1; }
+          [[ "$(head -1 LEIA-ME.txt)" == "Terminimal $v "* ]] || { echo "::error file=LEIA-ME.txt::LEIA-ME.txt não está na versão $v"; falha=1; }
           grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error file=CHANGELOG.md::CHANGELOG.md sem a versão $v"; falha=1; }
           [ "$falha" = 0 ]
       - name: Os guias em PDF estão no repositório
@@ -44,24 +44,25 @@ jobs:
       fail-fast: false
       matrix:
         shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }} # o shell de um passo não aceita matrix; o padrão do job aceita
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: PSScriptAnalyzer
-        shell: ${{ matrix.shell }}
         run: |
           [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
           Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
 
       - name: Testes
-        shell: ${{ matrix.shell }}
         run: ./tests/executar.ps1
 
       - name: Resultados
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: resultado-${{ matrix.shell }}
           path: |
@@ -74,7 +75,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -131,7 +132,7 @@ jobs:
 
       - name: Logs
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: logs-instalador
           path: scripts/logs/
