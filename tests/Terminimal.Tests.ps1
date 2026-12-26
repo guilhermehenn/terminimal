@@ -167,9 +167,27 @@ Describe 'Merge-TerminimalSettings' {
         (Get-Perfil $r '{0caa0dad-35be-5f56-a8ff-afceeeaa6101}')['name'] | Should -Be 'Prompt de Comando'
         (Get-Perfil $r '{61c54bbd-c2c6-5271-96e7-009a87ff44bf}')['name'] | Should -Be 'Windows PowerShell'
     }
-    It 'só define firstWindowPreference se não houver' {
-        (Merge-TerminimalSettings (ConvertFrom-TerminimalJson (Read-Dado 'settings-antigo.json')) $script:Modelo)['firstWindowPreference'] | Should -Be 'defaultProfile'
-        (Merge-TerminimalSettings $null $script:Modelo)['firstWindowPreference'] | Should -Be 'persistedWindowLayout'
+    It 'abre sempre do zero, qualquer que seja o valor de antes (<_>)' -ForEach @('persistedWindowLayout', 'persistedLayoutAndContent', 'persistedLayout', 'defaultProfile') {
+        $atual = ConvertFrom-TerminimalJson ('{ "firstWindowPreference": "' + $_ + '" }')
+        (Merge-TerminimalSettings $atual $script:Modelo)['firstWindowPreference'] | Should -Be 'defaultProfile'
+        (Merge-TerminimalSettings $null $script:Modelo)['firstWindowPreference'] | Should -Be 'defaultProfile'
+    }
+    It 'deixa a barra de rolagem sempre visível' {
+        $atual = ConvertFrom-TerminimalJson '{ "profiles": { "defaults": { "scrollbarState": "hidden" }, "list": [] } }'
+        (Merge-TerminimalSettings $atual $script:Modelo)['profiles']['defaults']['scrollbarState'] | Should -Be 'always'
+        (Merge-TerminimalSettings $null $script:Modelo)['profiles']['defaults']['scrollbarState'] | Should -Be 'always'
+    }
+    It 'só define a pasta inicial de Projetos e Trabalho em perfis novos' {
+        $novo = Merge-TerminimalSettings $null $script:Modelo
+        (Get-Perfil $novo '{fcfa3686-6a35-4c97-aa3d-85520e834973}')['startingDirectory'] | Should -Be '%USERPROFILE%\Projetos'
+        $atual = ConvertFrom-TerminimalJson '{ "profiles": { "list": [ { "guid": "{fcfa3686-6a35-4c97-aa3d-85520e834973}", "name": "Projetos", "startingDirectory": "C:\\Projects" } ] } }'
+        $r = Merge-TerminimalSettings $atual $script:Modelo
+        (Get-Perfil $r '{fcfa3686-6a35-4c97-aa3d-85520e834973}')['startingDirectory'] | Should -Be 'C:\Projects'
+        (Get-Perfil $r '{24e68644-9a30-4516-96b9-2a97c37df636}')['startingDirectory'] | Should -Be '%USERPROFILE%\Trabalho'
+        $pastas = Get-TerminimalPastasUsadas @('C:\Users\Ana\Projetos', 'C:\Users\Ana\Trabalho') @($r)
+        @($pastas) -join ',' | Should -Be 'C:\Users\Ana\Trabalho'
+        $pastas = Get-TerminimalPastasUsadas @('C:\Users\Ana\Projetos', 'C:\Users\Ana\Trabalho') @($novo)
+        @($pastas).Count | Should -Be 2
     }
     It 'não repete fontes de perfis desligadas' {
         $r = Merge-TerminimalSettings (ConvertFrom-TerminimalJson (Read-Dado 'settings-comentarios.json')) $script:Modelo
@@ -239,10 +257,23 @@ Describe 'Test-TerminimalIgual' {
         Test-TerminimalIgual (ConvertFrom-TerminimalJson '{ "a": true }') (ConvertFrom-TerminimalJson '{ "a": "true" }') | Should -BeFalse
         Test-TerminimalIgual (ConvertFrom-TerminimalJson '{ "a": 1 }') (ConvertFrom-TerminimalJson '{ "a": 1, "b": 2 }') | Should -BeFalse
     }
-    It 'reconhece como em dia o settings.json que o Terminal regravou (atalhos em outra ordem, valores padrão a mais)' {
-        # O arquivo real de um PC logo depois da instalação: o Git trouxe o perfil Git Bash e o
-        # Terminal regravou tudo do jeito dele
+    It 'atualiza o settings.json da 1.1.0, já regravado pelo Terminal, mudando só a barra e a abertura' {
+        # O arquivo real de um PC com a 1.1.0: o Terminal reordenou tudo e trocou o nome do valor que
+        # ligava a restauração (persistedWindowLayout virou persistedLayoutAndContent)
         $regravado = ConvertFrom-TerminimalJson (Read-Dado 'settings-regravado.json')
+        $regravado['firstWindowPreference'] | Should -Be 'persistedLayoutAndContent'
+        $regravado['profiles']['defaults']['scrollbarState'] | Should -Be 'hidden'
+        $r = Merge-TerminimalSettings $regravado $script:Modelo
+        Test-TerminimalIgual $r $regravado | Should -BeFalse
+        $regravado['firstWindowPreference'] = 'defaultProfile'
+        $regravado['profiles']['defaults']['scrollbarState'] = 'always'
+        Test-TerminimalIgual $r $regravado | Should -BeTrue
+    }
+    It 'reconhece como em dia o settings.json que o Terminal regravou (atalhos em outra ordem, valores padrão a mais)' {
+        # O mesmo arquivo, com os valores da 1.2.0
+        $regravado = ConvertFrom-TerminimalJson (Read-Dado 'settings-regravado.json')
+        $regravado['firstWindowPreference'] = 'defaultProfile'
+        $regravado['profiles']['defaults']['scrollbarState'] = 'always'
         Test-TerminimalIgual (Merge-TerminimalSettings $regravado $script:Modelo) $regravado | Should -BeTrue
         $uma = Merge-TerminimalSettings $regravado $script:Modelo
         ConvertTo-TerminimalJson (Merge-TerminimalSettings $uma $script:Modelo) | Should -Be (ConvertTo-TerminimalJson $uma)
@@ -277,6 +308,14 @@ Describe 'Códigos do winget' {
         @{ Codigo = -1978334969; Esperado = 'rede' }
         @{ Codigo = -1978334961; Esperado = 'politica' }
         @{ Codigo = -1978334975; Esperado = 'em-uso' }
+        @{ Codigo = -1978334973; Esperado = 'em-uso' }
+        @{ Codigo = -1978334959; Esperado = 'em-uso' }
+        @{ Codigo = -1978334963; Esperado = 'ja-instalado' }
+        @{ Codigo = -1978334962; Esperado = 'ja-instalado' }
+        @{ Codigo = -1978334965; Esperado = 'reiniciar' }
+        @{ Codigo = -1978335174; Esperado = 'politica' }
+        @{ Codigo = -1978335215; Esperado = 'hash' }
+        @{ Codigo = -1978334957; Esperado = 'sem-suporte' }
         @{ Codigo = -1978335163; Esperado = 'fonte' }
         @{ Codigo = 1; Esperado = 'erro' }
     ) {
@@ -289,7 +328,7 @@ Describe 'Códigos do winget' {
         Test-TerminimalSucessoWinget 'rede' | Should -BeFalse
         Test-TerminimalSucessoWinget 'erro' | Should -BeFalse
     }
-    It 'sempre diz o que fazer (<_>)' -ForEach @('rede', 'politica', 'nao-encontrado', 'cancelado', 'em-uso', 'fonte', 'disco', 'reiniciar-antes', 'erro') {
+    It 'sempre diz o que fazer (<_>)' -ForEach @('rede', 'politica', 'nao-encontrado', 'cancelado', 'em-uso', 'fonte', 'disco', 'reiniciar-antes', 'hash', 'sem-suporte', 'erro') {
         Get-TerminimalDicaWinget $_ 'Git.Git' | Should -Not -BeNullOrEmpty
     }
 }
@@ -315,6 +354,44 @@ Describe 'Perfil do PowerShell' {
         $linha | Should -Be '. "$HOME\.config\terminal\perfil.ps1"'
         Test-TerminimalPonteiro $linha | Should -BeTrue
         Test-TerminimalPonteiro (New-TerminimalPonteiro 'D:\Config') | Should -BeTrue
+    }
+    It 'um caminho com $ não vira variável nem comando' {
+        New-TerminimalPonteiro 'D:\Config $(calc)' | Should -Be ". 'D:\Config `$(calc)\perfil.ps1'"
+        $casa = [Environment]::GetFolderPath('UserProfile')
+        New-TerminimalPonteiro (Join-Path $casa '$(calc)') | Should -BeLike ". '*'"
+    }
+}
+
+Describe 'Git antigo' {
+    It '<Versao>: zdiff3 <Aceita>' -ForEach @(
+        @{ Versao = 'git version 2.52.0.windows.1'; Aceita = $true }
+        @{ Versao = 'git version 2.35.0'; Aceita = $true }
+        @{ Versao = 'git version 2.34.1.windows.1'; Aceita = $false }
+        @{ Versao = 'git version 3.0.0'; Aceita = $true }
+        @{ Versao = ''; Aceita = $false }
+    ) {
+        Test-TerminimalGitZdiff3 $Versao | Should -Be $Aceita
+    }
+}
+
+Describe 'ConvertTo-TerminimalLiteral' {
+    It 'devolve um texto só, com o mesmo conteúdo: <Caso>' -ForEach @(
+        @{ Caso = 'simples'; Texto = 'Ana' }
+        @{ Caso = 'apóstrofo reto'; Texto = "D'Ávila" }
+        @{ Caso = 'aspa curva direita'; Texto = 'D' + [char]0x2019 + 'Ávila' }
+        @{ Caso = 'aspa curva com comando'; Texto = 'x' + [char]0x2019 + '; Start-Process calc; ' + [char]0x2018 }
+        @{ Caso = 'as outras aspas'; Texto = 'a' + [char]0x201A + 'b' + [char]0x201B + 'c' }
+        @{ Caso = 'cifrão e crase'; Texto = '$(calc) `n "x"' }
+        @{ Caso = 'vazio'; Texto = '' }
+    ) {
+        $tokens = $null
+        $erros = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput((ConvertTo-TerminimalLiteral $Texto), [ref]$tokens, [ref]$erros)
+        @($erros).Count | Should -Be 0
+        $textos = @($ast.FindAll({ param($no) $no -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true))
+        $textos.Count | Should -Be 1
+        $textos[0].Value | Should -BeExactly $Texto
+        @($ast.FindAll({ param($no) $no -is [System.Management.Automation.Language.CommandAst] }, $true)).Count | Should -Be 0
     }
 }
 
@@ -373,6 +450,54 @@ Describe 'Desinstalação' {
         $nomes | Should -Contain 'GeistMonoNerdFontMono-Bold.ttf'
         $nenhum = Get-TerminimalArquivosFonte (Join-Path $TestDrive 'nao-existe')
         $nenhum.Count | Should -Be 0
+    }
+    It 'apaga uma pasta sem seguir os links que estão nela' {
+        $fora = Join-Path $TestDrive 'de-fora'
+        $pasta = Join-Path $TestDrive 'para-apagar'
+        New-Item -ItemType Directory -Path $fora, (Join-Path $pasta 'sub') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $fora 'meu.txt'), 'x')
+        [System.IO.File]::WriteAllText((Join-Path $pasta 'sub\a.txt'), 'x')
+        $null = New-Item -ItemType Junction -Path (Join-Path $pasta 'sub\atalho') -Target $fora
+        Remove-TerminimalArvore $pasta
+        $pasta | Should -Not -Exist
+        Join-Path $fora 'meu.txt' | Should -Exist
+        # A própria pasta sendo um link: sai só o link
+        $link = Join-Path $TestDrive 'link'
+        $null = New-Item -ItemType Junction -Path $link -Target $fora
+        Remove-TerminimalArvore $link
+        $link | Should -Not -Exist
+        Join-Path $fora 'meu.txt' | Should -Exist
+    }
+    It 'sabe quais programas o Terminimal instalou' {
+        $raiz = Join-Path $TestDrive ('programas-' + [guid]::NewGuid().ToString('N'))
+        $itens = @(@{ Nome = 'A'; Origem = (Join-Path $TestDrive 'nao-existe') })
+        $null = New-TerminimalBackup -Raiz $raiz -Itens $itens -Extra ([ordered]@{ programas = @('ajeetdsouza.zoxide') })
+        $null = New-TerminimalBackup -Raiz $raiz -Itens $itens -Extra ([ordered]@{ programas = @() })
+        $null = New-TerminimalBackup -Raiz $raiz -Itens $itens -Extra ([ordered]@{ programas = @('jqlang.jq', 'Git.Git') })
+        $lidos = Get-TerminimalBackups $raiz
+        $r = Get-TerminimalProgramasInstalados $lidos
+        $r.Conhecido | Should -BeTrue
+        (@($r.Ids) | Sort-Object) -join ',' | Should -Be 'ajeetdsouza.zoxide,Git.Git,jqlang.jq'
+        # Uma instalação de antes da 1.2.0 não anotou: não dá para saber
+        $null = New-TerminimalBackup -Raiz $raiz -Itens $itens -Extra @{ tarefaExistia = $true }
+        $lidos = Get-TerminimalBackups $raiz
+        (Get-TerminimalProgramasInstalados $lidos).Conhecido | Should -BeFalse
+        (Get-TerminimalProgramasInstalados @()).Conhecido | Should -BeFalse
+    }
+    It 'anota um programa por vez, sem repetir e sem mudar o resto do manifesto' {
+        $raiz = Join-Path $TestDrive ('anota-' + [guid]::NewGuid().ToString('N'))
+        $itens = @(@{ Nome = 'A'; Origem = (Join-Path $TestDrive 'nao-existe') })
+        $pasta = New-TerminimalBackup -Raiz $raiz -Itens $itens -Extra ([ordered]@{ tarefaExistia = $true; programas = @() })
+        $lidos = Get-TerminimalBackups $raiz
+        $criado = $lidos[0].Criado
+        (Get-TerminimalProgramasInstalados $lidos).Conhecido | Should -BeTrue
+        foreach ($id in @('jqlang.jq', 'Git.Git', 'jqlang.jq')) { Add-TerminimalProgramaInstalado $pasta $id }
+        $lidos = Get-TerminimalBackups $raiz
+        $r = Get-TerminimalProgramasInstalados $lidos
+        (@($r.Ids) | Sort-Object) -join ',' | Should -Be 'Git.Git,jqlang.jq'
+        $lidos[0].Criado | Should -Be $criado
+        @($lidos[0].Itens).Count | Should -Be 1
+        $lidos[0].Extra['tarefaExistia'] | Should -BeTrue
     }
     It 'agenda e cancela a limpeza do próximo login (pasta de teste)' {
         $antes = $env:TERMINIMAL_SANDBOX
@@ -495,5 +620,44 @@ Describe 'Utilidades' {
         $casa = [Environment]::GetFolderPath('UserProfile')
         Get-TerminimalCaminhoCurto (Join-Path $casa '.config\terminal') | Should -Be '~\.config\terminal'
         Get-TerminimalCaminhoCurto 'D:\x' | Should -Be 'D:\x'
+    }
+}
+
+Describe 'Get-TerminimalConteudoSalvo' {
+    It 'acha só os arquivos em que o Terminal guarda o conteúdo das abas' {
+        $pasta = Join-Path $TestDrive 'LocalState'
+        New-Item -ItemType Directory -Path $pasta -Force | Out-Null
+        foreach ($nome in 'buffer_FD40D746-163E-444C-B9B2-6A3EA2B26722.txt', 'elevated_07e68e39-5edf-44ae-8026-4de9f0da1661.txt', 'buffer_notas.txt', 'minhas-notas.txt', 'settings.json', 'state.json') {
+            [System.IO.File]::WriteAllText((Join-Path $pasta $nome), 'x')
+        }
+        $achados = Get-TerminimalConteudoSalvo @((Join-Path $pasta 'settings.json'), (Join-Path $TestDrive 'nao-existe\settings.json'))
+        (@($achados | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object) -join ',') | Should -Be 'buffer_FD40D746-163E-444C-B9B2-6A3EA2B26722.txt,elevated_07e68e39-5edf-44ae-8026-4de9f0da1661.txt'
+    }
+    It 'não falha sem nenhum settings.json' {
+        $achados = Get-TerminimalConteudoSalvo @()
+        $achados.Count | Should -Be 0
+    }
+}
+
+Describe 'ConvertFrom-TerminimalPartes' {
+    It 'separa antivírus, erro, falta e ok' {
+        $r = ConvertFrom-TerminimalPartes @('uma linha qualquer', 'PARTE perfil-visual.ps1=ok', 'PARTE perfil-rede.ps1=antivirus', 'PARTE perfil-dados.ps1=falta', 'PARTE perfil-comandos.ps1=erro: a = b', $null, 'PERFIL_OK')
+        $r.Carregou | Should -BeTrue
+        $r.Antivirus -join ',' | Should -Be 'perfil-rede.ps1'
+        $r.Faltam -join ',' | Should -Be 'perfil-dados.ps1'
+        $r.Erros -join ',' | Should -Be 'perfil-comandos.ps1: a = b'
+    }
+    It 'entende o bloqueio do próprio perfil.ps1' {
+        $r = ConvertFrom-TerminimalPartes @('PARTE perfil.ps1=antivirus')
+        $r.Carregou | Should -BeFalse
+        $r.Antivirus -join ',' | Should -Be 'perfil.ps1'
+    }
+}
+
+Describe 'Get-TerminimalComandoPerfil' {
+    It 'cabe numa linha, sem aspas duplas, e aceita apóstrofo no caminho' {
+        $c = Get-TerminimalComandoPerfil "C:\Users\Ana D'Ávila\.config\terminal"
+        $c | Should -Not -Match '[\r\n"]'
+        $c | Should -Match ([regex]::Escape(". 'C:\Users\Ana D''Ávila\.config\terminal\perfil.ps1'"))
     }
 }

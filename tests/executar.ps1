@@ -35,7 +35,9 @@ if ($PSVersionTable.PSVersion.Major -ge 7) { $ExecEdicao = 'ps7' }
 $ExecTxt = Join-Path $ExecPastaTestes "resultado-$ExecEdicao.txt"
 $ExecXml = Join-Path $ExecPastaTestes "resultado-$ExecEdicao.xml"
 $ExecResumo = Join-Path $ExecPastaTestes "resultado-$ExecEdicao.json"
+# Só a linha 5: uma versão maior pode mudar o jeito de escrever os testes
 $ExecVersaoPester = [version]'5.3.0'
+$ExecTetoPester = [version]'5.99.99'
 
 # Aberto a partir do PowerShell 7 (pelo .bat ou direto), o Windows PowerShell herda a pasta de
 # módulos do 7 e não acha comandos como Get-FileHash, Expand-Archive e Get-ScheduledTask. Aqui ela
@@ -60,7 +62,7 @@ $script:UiAssumeYes = $true
 . (Join-Path $ExecRaiz 'scripts\lib\ui.ps1')
 
 function Get-Pester {
-    return Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -ge $ExecVersaoPester } | Sort-Object Version -Descending | Select-Object -First 1
+    return Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -ge $ExecVersaoPester -and $_.Version -le $ExecTetoPester } | Sort-Object Version -Descending | Select-Object -First 1
 }
 
 Initialize-Ui -Name 'testes' -LogDir ''
@@ -87,11 +89,11 @@ $exitCode = Invoke-UiMain {
                 $nuget = Get-PackageProvider -ListAvailable -Name NuGet -ErrorAction SilentlyContinue | Where-Object { $_.Version -ge [version]'2.8.5.201' }
                 if (-not $nuget) { Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force | Out-Null }
             }
-            Install-Module -Name Pester -MinimumVersion $ExecVersaoPester -Scope CurrentUser -Force -SkipPublisherCheck -AllowClobber -Repository PSGallery
+            Install-Module -Name Pester -MinimumVersion $ExecVersaoPester -MaximumVersion $ExecTetoPester -Scope CurrentUser -Force -SkipPublisherCheck -AllowClobber -Repository PSGallery
         }
         catch {
             Stop-UiSpinner
-            Stop-UiWithError "O Pester 5 não foi instalado: $($_.Exception.Message)" 'Confira a internet e rode de novo. Para instalar à mão: Install-Module Pester -Scope CurrentUser -Force -SkipPublisherCheck'
+            Stop-UiWithError "O Pester 5 não foi instalado: $($_.Exception.Message)" 'Confira a internet e rode de novo. Para instalar à mão: Install-Module Pester -MaximumVersion 5.99.99 -Scope CurrentUser -Force -SkipPublisherCheck'
         }
         Stop-UiSpinner
         $pester = Get-Pester

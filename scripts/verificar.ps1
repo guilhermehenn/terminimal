@@ -99,6 +99,13 @@ function Invoke-Pwsh7 {
     return Invoke-Filho $script:Pwsh @('-NoLogo', '-NoProfile', '-NonInteractive', '-Command', "`$ProgressPreference = 'SilentlyContinue'; $Comando") ''
 }
 
+# "1 aviso", "2 avisos"
+function Get-Contagem {
+    param([int]$Quantos, [string]$Um, [string]$Varios)
+    if ($Quantos -eq 1) { return "1 $Um" }
+    return "$Quantos $Varios"
+}
+
 # Quebra a saída de um comando em linhas não vazias.
 function Get-Linhas {
     param([string]$Texto)
@@ -207,6 +214,14 @@ function Test-WindowsTerminal {
         $fonte = [string](Get-TerminimalPropriedade (Get-TerminimalPropriedade $padroes 'font') 'face')
         if ($fonte -like 'GeistMono Nerd Font*') { Add-Check 'Fonte do Terminal' 'ok' $fonte } else { Add-Check 'Fonte do Terminal' 'falha' "é '$fonte'" }
 
+        $barra = [string](Get-TerminimalPropriedade $padroes 'scrollbarState' 'visible')
+        if ($barra -eq 'always') { Add-Check 'Barra de rolagem' 'ok' 'sempre visível' } else { Add-Check 'Barra de rolagem' 'aviso' "está '$barra'. Rode instalar.bat -Modo config." }
+        $abertura = [string](Get-TerminimalPropriedade $s 'firstWindowPreference' 'defaultProfile')
+        if ($abertura -eq 'defaultProfile') { Add-Check 'Fechar e abrir' 'ok' 'começa numa aba nova, como no padrão do Windows' } else { Add-Check 'Fechar e abrir' 'aviso' "restaura a sessão anterior ('$abertura'). Rode instalar.bat -Modo config." }
+        $salvos = Get-TerminimalConteudoSalvo @($caminho)
+        if ($salvos.Count -eq 0) { Add-Check 'Conteúdo de abas em disco' 'ok' 'nada guardado' }
+        else { Add-Check 'Conteúdo de abas em disco' 'aviso' ('{0} de sessões antigas. Feche o Terminal e rode instalar.bat -Modo config; se forem de abas de administrador, rode numa aba PowerShell · admin.' -f (Get-Contagem $salvos.Count 'arquivo' 'arquivos')) }
+
         $lista = Get-TerminimalPropriedade $perfis 'list' @()
         $guids = @($lista | ForEach-Object { ([string](Get-TerminimalPropriedade $_ 'guid')).ToLowerInvariant() })
         $padrao = ([string](Get-TerminimalPropriedade $s 'defaultProfile')).ToLowerInvariant()
@@ -247,7 +262,8 @@ function Test-Perfil {
     else { Add-Check '$PROFILE' 'falha' 'não carrega o perfil.ps1. Rode instalar.bat -Modo config.' }
 
     $diferentes = @()
-    foreach ($nome in 'perfil.ps1', 'grafite.omp.json', 'backup.ps1') {
+    $arquivosConfig = Get-TerminimalArquivosConfig
+    foreach ($nome in $arquivosConfig) {
         $destino = Join-Path $C.Config $nome
         if (-not (Test-Path -LiteralPath $destino)) { $diferentes += "$nome (falta)"; continue }
         if ((Get-FileHash -LiteralPath $destino).Hash -ne (Get-FileHash -LiteralPath (Join-Path $Raiz "config\$nome")).Hash) { $diferentes += $nome }
@@ -255,7 +271,6 @@ function Test-Perfil {
     if ($diferentes.Count -eq 0) { Add-Check 'Arquivos de configuração' 'ok' 'iguais aos desta versão' }
     else { Add-Check 'Arquivos de configuração' 'aviso' ('diferentes desta versão: {0}' -f ($diferentes -join ', ')) }
 
-    $alvo = (Join-Path $C.Config 'perfil.ps1').Replace("'", "''")
     $comandos = 'mkcd', 'which', 'config', 'testa', 'portas', 'ip', 'dns', 'jsonclip', 'b64', 'deb64', 'epoch', 'uuid', 'segue', 'hist', 'backup-terminal'
     $lista = ($comandos | ForEach-Object { "'$_'" }) -join ','
     $antes = $env:TERMINIMAL_SEM_CARTAO
@@ -263,12 +278,16 @@ function Test-Perfil {
     $tempos = @()
     $faltam = @()
     $erros = ''
+    $bloqueados = @()
     try {
         for ($i = 1; $i -le 3; $i++) {
-            $r = Invoke-Pwsh7 (". '$alvo'; @($lista) | Where-Object { -not (Get-Command `$_ -ErrorAction SilentlyContinue) } | ForEach-Object { 'FALTA:' + `$_ }; 'PERFIL_OK'")
+            $r = Invoke-Pwsh7 ((Get-TerminimalComandoPerfil $C.Config) + "; @($lista) | Where-Object { -not (Get-Command `$_ -ErrorAction SilentlyContinue) } | ForEach-Object { 'FALTA:' + `$_ }")
             $tempos += $r.Ms
             $linhas = Get-Linhas $r.Texto
-            if ($r.Codigo -ne 0 -or $linhas -notcontains 'PERFIL_OK') { $erros = ($linhas | Select-Object -Last 3) -join ' | ' }
+            $partes = ConvertFrom-TerminimalPartes $linhas
+            $bloqueados = @($partes.Antivirus)
+            if ($partes.Erros.Count -gt 0) { $erros = $partes.Erros -join ' | ' }
+            elseif ($bloqueados.Count -eq 0 -and ($r.Codigo -ne 0 -or -not $partes.Carregou)) { $erros = ($linhas | Select-Object -Last 3) -join ' | ' }
             $faltam = @($linhas | Where-Object { $_ -like 'FALTA:*' } | ForEach-Object { $_.Substring(6) })
         }
     }
@@ -277,6 +296,8 @@ function Test-Perfil {
     if ($erros) { Add-Check 'Carregamento' 'falha' "o perfil deu erro: $erros" }
     elseif ($mediana -gt 1500) { Add-Check 'Carregamento' 'aviso' ("{0} ms (mediana de 3): está lento" -f $mediana) }
     else { Add-Check 'Carregamento' 'ok' ("{0} ms (mediana de 3, com o PowerShell abrindo)" -f $mediana) }
+    if ($bloqueados.Count -eq 0) { Add-Check 'Antivírus' 'ok' 'nenhuma parte do perfil bloqueada' }
+    else { Add-Check 'Antivírus' 'falha' ('bloqueou {0}. {1}' -f ($bloqueados -join ', '), (Get-TerminimalDicaAntivirus)) }
     if ($faltam.Count -eq 0) { Add-Check 'Comandos do perfil' 'ok' ('{0} comandos, de mkcd a backup-terminal' -f $comandos.Count) }
     else { Add-Check 'Comandos do perfil' 'falha' ('faltam: {0}' -f ($faltam -join ', ')) }
 
@@ -326,9 +347,7 @@ function Test-GitBackup {
     if (Test-UiCommand 'git') {
         $pager = (Invoke-Filho 'git' @('config', '--global', '--get', 'core.pager')).Texto.Trim()
         if ($pager -eq 'delta') { Add-Check 'Git com delta' 'ok' 'core.pager = delta' } else { Add-Check 'Git com delta' 'aviso' 'os diffs não usam o delta' }
-        $usuario = (Invoke-Filho 'git' @('config', '--global', '--get', 'user.name')).Texto.Trim()
-        $email = (Invoke-Filho 'git' @('config', '--global', '--get', 'user.email')).Texto.Trim()
-        if ($usuario -and $email) { Add-Check 'Identidade do Git' 'ok' 'nome e e-mail definidos' } else { Add-Check 'Identidade do Git' 'aviso' 'falta user.name ou user.email' }
+        if (Test-TerminimalIdentidadeGit) { Add-Check 'Identidade do Git' 'ok' 'nome e e-mail definidos' } else { Add-Check 'Identidade do Git' 'aviso' 'falta user.name ou user.email' }
     }
 
     $tarefa = Get-ScheduledTask -TaskName 'Backup do Terminal' -ErrorAction SilentlyContinue
@@ -455,6 +474,12 @@ function Test-Fluxos {
     }
 }
 
+# "62 ok, 1 aviso, 0 falhas"
+function Get-TextoContagem {
+    param([hashtable]$Contagem)
+    return '{0} ok, {1}, {2}' -f $Contagem.ok, (Get-Contagem $Contagem.aviso 'aviso' 'avisos'), (Get-Contagem $Contagem.falha 'falha' 'falhas')
+}
+
 # Grava o relatório em Markdown e JSON na pasta relatorios.
 function Write-Relatorio {
     param([string]$Pasta, [hashtable]$Contagem)
@@ -463,7 +488,12 @@ function Write-Relatorio {
     $md = New-Object System.Text.StringBuilder
     [void]$md.AppendLine('# Terminimal · verificação')
     [void]$md.AppendLine('')
-    [void]$md.AppendLine(('{0} · {1} · {2} ok, {3} avisos, {4} falhas' -f (Get-Date -Format 'dd/MM/yyyy HH:mm'), $env:COMPUTERNAME, $Contagem.ok, $Contagem.aviso, $Contagem.falha))
+    # A versão ajuda quem dá suporte; o nome do computador fica de fora, porque o relatório é para mandar
+    $so = Get-TerminimalSistema
+    $sistema = ('{0} {1}' -f $so.Nome, $so.Versao).Trim()
+    [void]$md.AppendLine(('{0} · Terminimal {1} · {2}, build {3}' -f (Get-Date -Format 'dd/MM/yyyy HH:mm'), (Get-TerminimalVersao), $sistema, $so.Build))
+    [void]$md.AppendLine('')
+    [void]$md.AppendLine((Get-TextoContagem $Contagem))
     $grupo = ''
     foreach ($c in $script:Checks) {
         if ($c.grupo -ne $grupo) {
@@ -480,7 +510,7 @@ function Write-Relatorio {
     $arquivoMd = Join-Path $Pasta "$nome.md"
     $utf8 = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($arquivoMd, $md.ToString(), $utf8)
-    $resumo = [ordered]@{ versao = 1; criado = (Get-Date).ToString('s'); contagem = $Contagem; verificacoes = $script:Checks }
+    $resumo = [ordered]@{ versao = 1; terminimal = (Get-TerminimalVersao); windows = $sistema; build = $so.Build; criado = (Get-Date).ToString('s'); contagem = $Contagem; verificacoes = $script:Checks }
     [System.IO.File]::WriteAllText((Join-Path $Pasta "$nome.json"), (ConvertTo-TerminimalJson $resumo), $utf8)
     return $arquivoMd
 }
@@ -490,7 +520,7 @@ function Write-Relatorio {
 Initialize-Ui -Name 'verificar' -LogDir (Join-Path $Raiz 'scripts\logs')
 $exitCode = Invoke-UiMain {
     $so = Get-TerminimalSistema
-    Show-UiBanner 'Terminimal · verificação' ('{0} · {1}' -f $env:COMPUTERNAME, $so.Nome)
+    Show-UiBanner 'Terminimal · verificação' (('versão {0} · {1} {2}' -f (Get-TerminimalVersao), $so.Nome, $so.Versao).Trim())
     Write-UiKeyValue 'Pasta' $Raiz
     Write-UiKeyValue 'Log' $script:UiLogFile
 
@@ -501,7 +531,7 @@ $exitCode = Invoke-UiMain {
     else { Write-UiPlanRow 'run' 'Fluxos' 'instalar e desinstalar, todos os modos, 5.1 e 7' }
     Write-UiPlanRow 'ok' 'Seu Windows' 'nada muda; as pastas temporárias são apagadas no fim'
     Write-Host ''
-    if ($script:UiInteractive -and -not (Read-UiConfirm 'Começar?' 's')) { return }
+    if ($script:UiInteractive -and -not (Read-UiConfirm 'Começar?' 's')) { Write-UiInfo 'Nada foi conferido.'; return }
 
     $etapas = 5
     if (-not $Rapido) { $etapas = 6 }
@@ -524,15 +554,16 @@ $exitCode = Invoke-UiMain {
         $falhas = @($doGrupo | Where-Object { $_.estado -eq 'falha' }).Count
         $avisos = @($doGrupo | Where-Object { $_.estado -eq 'aviso' }).Count
         $nomeLinha = $script:Curtos[$g]
-        $valor = '{0} verificações' -f $doGrupo.Count
-        if ($falhas -gt 0) { Write-UiRow $nomeLinha $valor ('{0} falha(s)' -f $falhas) 'Err' }
-        elseif ($avisos -gt 0) { Write-UiRow $nomeLinha $valor ('{0} aviso(s)' -f $avisos) 'Warn' }
+        $valor = Get-Contagem $doGrupo.Count 'verificação' 'verificações'
+        if ($falhas -gt 0) { Write-UiRow $nomeLinha $valor (Get-Contagem $falhas 'falha' 'falhas') 'Err' }
+        elseif ($avisos -gt 0) { Write-UiRow $nomeLinha $valor (Get-Contagem $avisos 'aviso' 'avisos') 'Warn' }
         else { Write-UiRow $nomeLinha $valor 'ok' 'Ok' }
     }
 
     $relatorio = Write-Relatorio (Join-Path $Raiz 'relatorios') $contagem
     Show-UiWarnings
-    $linhas = @(('{0} ok, {1} avisos, {2} falhas.' -f $contagem.ok, $contagem.aviso, $contagem.falha), ('Relatório: {0}' -f (Get-TerminimalCaminhoCurto $relatorio)), "Tempo: $(Get-UiElapsed).")
+    # Só a pasta e o nome: o caminho inteiro passaria da borda da caixa
+    $linhas = @(((Get-TextoContagem $contagem) + '.'), ('Relatório: relatorios\{0}' -f (Split-Path -Leaf $relatorio)), "Tempo: $(Get-UiElapsed).")
     if ($contagem.falha -gt 0) {
         Show-UiResult 'error' 'Há falhas' ($linhas + @('Cada falha acima diz o que fazer. Depois, rode a verificação de novo.'))
         $script:UiExitCode = 1

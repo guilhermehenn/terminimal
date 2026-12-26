@@ -28,7 +28,7 @@ Guarde essa pasta, por exemplo em **Documentos**. Ela é usada de novo se um dia
     - **Abrir Arquivo - Aviso de Segurança**: clique em **Executar**.
 4. Abre uma janela escura com a pergunta **O que você quer fazer?**. Digite **1** (Completa) e aperte **Enter**.
 5. Aparece a lista **O que vai acontecer** e, depois, algumas perguntas. Para aceitar a resposta sugerida, aperte **Enter** em cada uma:
-    - Configurar o Git para mostrar os diffs com o delta?
+    - Configurar o Git para mostrar diffs e conflitos com o delta?
     - Ativar o backup automático toda segunda às 9h?
     - Abrir o Terminal configurado no fim?
     - Começar?
@@ -45,7 +45,7 @@ Nem sempre aparecem todas as perguntas: o instalador só pergunta sobre o que ai
 
 1. Feche todas as janelas do Terminal, inclusive a que o instalador abriu no fim.
 2. Abra o menu **Iniciar**, digite **Terminal** e aperte **Enter**.
-3. O Terminal abre com fundo grafite, um cartão de boas-vindas com seu nome, a versão do Windows e a data, e a linha de comando com a pasta atual e a hora à direita.
+3. O Terminal abre com fundo grafite, barra de rolagem à direita, um cartão de boas-vindas com seu nome, a versão do Windows e a data, e a linha de comando com a pasta atual e a hora à direita.
 
 Se aparecerem quadradinhos ou pontos de interrogação no lugar dos ícones, reinicie o computador. A fonte nova só fica completa depois disso.
 
@@ -64,6 +64,7 @@ Se aparecerem quadradinhos ou pontos de interrogação no lugar dos ícones, rei
 | O Windows protegeu o computador | Clique em **Mais informações** e em **Executar assim mesmo**. Para não ver mais o aviso, faça o item 2 do Passo 1 e extraia de novo. |
 | Parte deste aplicativo foi bloqueada (Controle Inteligente de Aplicativos) | Apague a pasta extraída, faça o item 2 do Passo 1 (Desbloquear) e extraia de novo. |
 | O PowerShell está em modo restrito (AppLocker ou WDAC) | O computador é gerenciado por uma empresa. Peça ao suporte de TI para liberar o Terminimal. |
+| **O antivírus bloqueou…** ou **…malicious content** | É um alarme falso. Não desligue o antivírus: siga o [guia do antivírus](https://github.com/guilhermehenn/terminimal/blob/main/docs/antivirus.md). Num computador da empresa, mande esse link ao suporte de TI. |
 | Caixa amarela **Pronto, com avisos** | Leia os avisos acima da caixa e faça o que eles pedem. Depois, rode o instalar.bat de novo: ele só faz o que falta. |
 | O winget não está disponível | Abra a **Microsoft Store**, procure **Instalador de Aplicativo** e clique em **Atualizar**. Depois, rode o instalar.bat de novo. |
 | Sem internet | Confira a conexão e rode o instalar.bat de novo. |

@@ -17,12 +17,14 @@ function Write-Log([string]$Texto) {
     try { Add-Content -LiteralPath $Log -Value ('{0}  {1}' -f (Get-Date -Format 'dd/MM/yyyy HH:mm:ss'), $Texto) -Encoding UTF8 } catch { }
 }
 
+$zip = ''
 try {
     New-Item -ItemType Directory -Path $Destino -Force | Out-Null
 
     # Uma cópia do settings.json do Terminal entra no ZIP junto com o resto
     $candidatos = @(
         (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'),
+        (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json'),
         (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\settings.json')
     )
     $wt = $candidatos | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
@@ -49,6 +51,8 @@ try {
 }
 catch {
     Write-Log "erro: $($_.Exception.Message)"
+    # Um ZIP pela metade não pode passar por backup
+    if ($zip -and (Test-Path -LiteralPath $zip)) { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
     Write-Host '  ' -NoNewline
     Write-Host ([string][char]0x2717) -ForegroundColor Red -NoNewline
     Write-Host " O backup não foi feito: $($_.Exception.Message)"

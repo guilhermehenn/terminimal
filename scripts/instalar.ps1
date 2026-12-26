@@ -10,7 +10,7 @@
 #   essencial     o mesmo, sem as ferramentas extras (bat, ripgrep, fd, eza, delta...)
 #   config        só aplica tema, perfil e Terminal; não instala programas
 #   diagnostico   só confere o que há; não muda nada
-#   desfazer      volta o Terminal e o perfil para antes da última instalação
+#   desfazer      volta o Terminal e o perfil para antes da primeira instalação
 #
 # Para tirar tudo o que o Terminimal instala e configura, use o desinstalar.bat.
 #
@@ -40,7 +40,10 @@ try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } 
 
 $EsteScript = $PSCommandPath
 $NomeTarefa = 'Backup do Terminal'
-$UrlFonte = 'https://github.com/ryanoasis/nerd-fonts/releases/latest/download/GeistMono.zip'
+# Versão e SHA-256 fixos: um arquivo diferente do publicado é descartado. Para trocar a versão, copie o
+# hash da linha GeistMono.zip do SHA-256.txt da release.
+$UrlFonte = 'https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/GeistMono.zip'
+$HashFonte = '4799A6C340F3993CEA7F59C256C723AFB3E70233471EA9042D92F153B87EF83E'
 $Modos = @('completa', 'essencial', 'config', 'diagnostico', 'desfazer')
 
 # Mostra o cabeçalho de comentários deste arquivo.
@@ -156,7 +159,8 @@ function Get-Situacao {
 
     # Arquivos de configuração iguais aos do projeto?
     $diferentes = New-Object System.Collections.Generic.List[string]
-    foreach ($arquivoConfig in 'perfil.ps1', 'grafite.omp.json', 'backup.ps1') {
+    $arquivosConfig = Get-TerminimalArquivosConfig
+    foreach ($arquivoConfig in $arquivosConfig) {
         $destino = Join-Path $C.Config $arquivoConfig
         if (-not (Test-Path -LiteralPath $destino)) { $diferentes.Add("$arquivoConfig (falta)"); continue }
         $a = (Get-FileHash -LiteralPath (Join-Path $Raiz "config\$arquivoConfig") -Algorithm SHA256).Hash
@@ -169,14 +173,20 @@ function Get-Situacao {
     # settings.json do Terminal: quais existem e se já estão com o Terminimal
     $s.Terminais = @($C.Terminal | Where-Object { Test-Path -LiteralPath $_ })
     $s.TerminalOk = $s.Terminais.Count -gt 0
+    $juntos = New-Object System.Collections.ArrayList
     foreach ($caminho in $s.Terminais) {
         try {
             $atual = ConvertFrom-TerminimalJson ([System.IO.File]::ReadAllText($caminho))
             $junto = Merge-TerminimalSettings $atual $script:Modelo
+            [void]$juntos.Add($junto)
             if (-not (Test-TerminimalIgual $junto $atual)) { $s.TerminalOk = $false }
         }
         catch { $s.TerminalOk = $false }
     }
+    # Sem settings.json, ou só com arquivos que não dá para ler, vale o modelo
+    if ($juntos.Count -eq 0) { [void]$juntos.Add((Merge-TerminimalSettings $null $script:Modelo)) }
+    $s.Pastas = Get-TerminimalPastasUsadas $C.Pastas $juntos
+    $s.ConteudoSalvo = Get-TerminimalConteudoSalvo $s.Terminais
 
     # Git, backup automático e sudo
     $s.Git = (-not $s.Sandbox) -and (Test-UiCommand 'git')
@@ -187,12 +197,14 @@ function Get-Situacao {
     }
     $s.Tarefa = $false
     $s.TarefaExiste = $false
+    $s.TarefaBypass = $false
     if (-not $s.Sandbox) {
         $tarefa = Get-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
         if ($tarefa) {
             $s.TarefaExiste = $true
             $acoes = @($tarefa.Actions | ForEach-Object { [string]$_.Arguments })
             $s.Tarefa = [bool](@($acoes | Where-Object { $_ -like '*backup.ps1*' }).Count)
+            $s.TarefaBypass = $s.Tarefa -and [bool](@($acoes | Where-Object { $_ -match '-ExecutionPolicy\s+Bypass' }).Count)
         }
     }
     $s.Sudo = $true
@@ -213,9 +225,8 @@ function Get-Faltando {
 
 # Instala pelo winget, com nova tentativa e dica para cada erro.
 function Install-Pacotes {
-    param([object[]]$Pacotes)
+    param([object[]]$Pacotes, [string]$PastaBackup)
     $script:CachePwsh = $null
-    $essencialFalhou = $false
     foreach ($p in $Pacotes) {
         $argumentos = @('install', '--id', $p.Id, '--exact', '--source', 'winget',
             '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity', '--silent')
@@ -231,7 +242,7 @@ function Install-Pacotes {
                 [void](Invoke-UiCapture 'winget' @('source', 'update'))
             }
             elseif ($resultado -eq 'em-uso') {
-                Write-UiInfo 'Outra instalação está em andamento; espero 15 s e tento de novo'
+                Write-UiInfo 'O programa está em uso ou há outra instalação em andamento; espero 15 s e tento de novo'
                 Start-Sleep -Seconds 15
             }
             elseif (@('erro', 'rede') -contains $resultado) {
@@ -241,17 +252,20 @@ function Install-Pacotes {
         }
         if (Test-TerminimalSucessoWinget $resultado) {
             Write-UiDone $p.Nome $r.Segundos
+            if ($resultado -ne 'ja-instalado') {
+                # Sem a anotação, o desinstalador só deixa o programa no lugar
+                try { Add-TerminimalProgramaInstalado $PastaBackup $p.Id }
+                catch { Write-UiLog "Registro de $($p.Id): $($_.Exception.Message)" }
+            }
             if ($resultado -eq 'reiniciar') { Write-UiWarn "$($p.Nome) pede que o Windows reinicie para terminar a instalação." }
         }
         else {
             Write-UiError "$($p.Nome): não foi instalado (código $($r.Codigo))"
             Write-UltimasLinhas $r.Saida
             Write-UiWarn ("{0}: {1}" -f $p.Nome, (Get-TerminimalDicaWinget $resultado $p.Id))
-            if ($p.Grupo -eq 'base') { $essencialFalhou = $true }
         }
     }
     Update-TerminimalPath
-    return $essencialFalhou
 }
 
 # Tenta registrar de novo o Instalador de Aplicativo quando o winget some.
@@ -284,6 +298,12 @@ function Install-FonteDireta {
             $ProgressPreference = $progresso
         }
         Write-UiDone 'GeistMono.zip baixado' ((Get-Date) - $inicio).TotalSeconds
+        $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+        if ($hash -ne $HashFonte) {
+            Write-UiLog "SHA-256 da fonte: $hash (esperado $HashFonte)"
+            Write-UiError 'O arquivo da fonte não é igual ao publicado pelo Nerd Fonts e foi descartado'
+            return $false
+        }
         $pasta = Join-Path $temp 'fontes'
         Expand-Archive -LiteralPath $zip -DestinationPath $pasta -Force
         $quantas = Install-TerminimalFonteUsuario $pasta
@@ -346,7 +366,8 @@ function Set-Arquivos {
     param([hashtable]$C, $Situacao)
     New-Item -ItemType Directory -Path $C.Config -Force | Out-Null
     # (não use $nome aqui: o PowerShell não diferencia maiúsculas e ele apagaria o -Nome)
-    foreach ($arquivoConfig in 'perfil.ps1', 'grafite.omp.json', 'backup.ps1') {
+    $arquivosConfig = Get-TerminimalArquivosConfig
+    foreach ($arquivoConfig in $arquivosConfig) {
         $destino = Join-Path $C.Config $arquivoConfig
         Copy-Item -LiteralPath (Join-Path $Raiz "config\$arquivoConfig") -Destination $destino -Force
         Unblock-File -LiteralPath $destino -ErrorAction SilentlyContinue
@@ -359,13 +380,13 @@ function Set-Arquivos {
             Write-UiWarn "O local.ps1 já existe e não foi alterado. Para mudar o nome do cartão, edite a linha `$NomeExibicao nele."
         }
         else {
-            $texto = "# local.ps1 · Ajustes só desta máquina (carregado pelo perfil.ps1)`r`n`$NomeExibicao = '{0}'`r`n" -f $Nome.Replace("'", "''")
+            $texto = "# local.ps1 · Ajustes só desta máquina (carregado pelo perfil.ps1)`r`n`$NomeExibicao = {0}`r`n" -f (ConvertTo-TerminimalLiteral $Nome)
             [System.IO.File]::WriteAllText($local, $texto, (New-Object System.Text.UTF8Encoding($true)))
             Write-UiOk "Nome no cartão de boas-vindas: $Nome"
         }
     }
 
-    foreach ($pasta in $C.Pastas) {
+    foreach ($pasta in $Situacao.Pastas) {
         if (-not (Test-Path -LiteralPath $pasta)) {
             New-Item -ItemType Directory -Path $pasta -Force | Out-Null
             Write-UiOk ('Pasta criada: {0}' -f (Get-TerminimalCaminhoCurto $pasta))
@@ -400,12 +421,10 @@ function Set-Arquivos {
 # Junta o modelo ao settings.json (ou cria um novo) e confere o arquivo gravado.
 function Set-Terminal {
     param([string[]]$Alvos, $Situacao)
-    $alvos = @($Alvos)
     if (@($Situacao.Terminais).Count -eq 0) {
         Write-UiInfo 'O Terminal ainda não criou o settings.json; vou criar um novo'
     }
-    $aplicados = 0
-    foreach ($caminho in $alvos) {
+    foreach ($caminho in $Alvos) {
         $atual = $null
         if (Test-Path -LiteralPath $caminho) {
             try {
@@ -422,10 +441,17 @@ function Set-Terminal {
         if (($null -ne $atual) -and (Test-TerminimalIgual $novo $atual)) {
             # Nada a mudar: não regrava, para o Terminal não recarregar à toa
             Write-UiOk ('O Terminal já estava com o Terminimal ({0})' -f (Get-TerminimalCaminhoCurto $caminho))
-            $aplicados++
             continue
         }
         $json = ConvertTo-TerminimalJson $novo
+        # Confere antes de gravar: um texto que não dá para ler de volta não entra no lugar do seu
+        try { $null = ConvertFrom-TerminimalJson $json }
+        catch {
+            Write-UiLog "settings.json novo ilegível: $($_.Exception.Message)"
+            Write-UiError 'O settings.json novo saiu com erro e não foi gravado'
+            Write-UiWarn 'O visual do Terminal não foi aplicado. Mande o log numa issue: https://github.com/guilhermehenn/terminimal/issues'
+            continue
+        }
         $pai = Split-Path -Parent $caminho
         New-Item -ItemType Directory -Path $pai -Force | Out-Null
         [System.IO.File]::WriteAllText($caminho, $json, (New-Object System.Text.UTF8Encoding($false)))
@@ -433,15 +459,13 @@ function Set-Terminal {
         # Confere se o arquivo gravado é lido de volta
         try {
             $null = ConvertFrom-TerminimalJson ([System.IO.File]::ReadAllText($caminho))
-            Write-UiOk ('Esquema Grafite, fonte, perfis e atalhos em {0}' -f (Get-TerminimalCaminhoCurto $caminho))
-            $aplicados++
+            Write-UiOk ('Esquema Grafite, fonte, barra de rolagem, perfis e atalhos em {0}' -f (Get-TerminimalCaminhoCurto $caminho))
         }
         catch {
             Write-UiError "O settings.json gravado não ficou legível: $($_.Exception.Message)"
             Write-UiWarn 'O Terminal pode ter ficado com a configuração errada. Rode instalar.bat -Modo desfazer para voltar ao backup.'
         }
     }
-    return $aplicados
 }
 
 # Configura o delta no Git e avisa se faltar nome ou e-mail.
@@ -449,33 +473,59 @@ function Set-Git {
     if (-not (Test-UiCommand 'git')) { Write-UiWarn 'O Git não foi encontrado; a configuração dele ficou de fora.'; return }
     if (Test-UiCommand 'delta') {
         $valores = Get-TerminimalGitConfig
+        $comZdiff3 = Test-TerminimalGitZdiff3 (Invoke-UiCapture 'git' @('--version')).Text
         $falhas = 0
         foreach ($k in $valores.get_Keys()) {
+            if ($k -eq 'merge.conflictStyle' -and -not $comZdiff3) {
+                Write-UiLog 'merge.conflictStyle ficou de fora: zdiff3 pede o Git 2.35 ou mais novo'
+                continue
+            }
             $r = Invoke-UiCapture 'git' @('config', '--global', $k, $valores[$k])
             if ($r.Code -ne 0) { $falhas++ }
         }
-        if ($falhas -eq 0) { Write-UiOk 'Git mostra os diffs com o delta, nas cores do Terminal' }
+        if ($falhas -eq 0) { Write-UiOk 'Git mostra diffs e conflitos com o delta, nas cores do Terminal' }
         else { Write-UiWarn 'Parte da configuração do Git não foi gravada. Veja o log.' }
     }
     else {
         Write-UiInfo 'O delta não está instalado; os diffs do Git ficam como estão'
     }
-    $usuario = (Invoke-UiCapture 'git' @('config', '--global', '--get', 'user.name')).Text.Trim()
-    $email = (Invoke-UiCapture 'git' @('config', '--global', '--get', 'user.email')).Text.Trim()
-    if (-not $usuario -or -not $email) {
+    if (-not (Test-TerminimalIdentidadeGit)) {
         Write-UiWarn 'O Git ainda não sabe seu nome e e-mail. Rode: git config --global user.name "Seu Nome" e git config --global user.email voce@exemplo.com'
+    }
+}
+
+# O que a tarefa semanal roda: o Windows PowerShell com o backup.ps1. RemoteSigned basta, porque o
+# arquivo é local; com Bypass, a tarefa teria uma permissão de que não precisa.
+function Get-ComandoBackup {
+    param([hashtable]$C)
+    return @{
+        Programa   = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        Argumentos = '-NoLogo -NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "{0}"' -f (Join-Path $C.Config 'backup.ps1')
+    }
+}
+
+# Até a 1.1.0 a tarefa rodava com Bypass. Troca só o comando: o dia e a hora ficam como estão.
+function Update-TarefaBackup {
+    param([hashtable]$C)
+    $comando = Get-ComandoBackup $C
+    try {
+        $acao = New-ScheduledTaskAction -Execute $comando.Programa -Argument $comando.Argumentos
+        Set-ScheduledTask -TaskName $NomeTarefa -Action $acao -ErrorAction Stop | Out-Null
+        Write-UiOk 'A tarefa de backup não usa mais o modo Bypass do PowerShell'
+    }
+    catch {
+        Write-UiLog "Set-ScheduledTask: $($_.Exception.Message)"
+        Write-UiInfo 'Não consegui ajustar a tarefa de backup. Ela continua funcionando como antes.'
     }
 }
 
 # Cria a tarefa semanal de backup e roda o primeiro backup.
 function Set-TarefaBackup {
     param([hashtable]$C)
-    $ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $arquivo = Join-Path $C.Config 'backup.ps1'
-    $argumentos = '-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $arquivo
+    $comando = Get-ComandoBackup $C
     $criada = $false
     try {
-        $acao = New-ScheduledTaskAction -Execute $ps51 -Argument $argumentos
+        $acao = New-ScheduledTaskAction -Execute $comando.Programa -Argument $comando.Argumentos
         $quando = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '09:00'
         $config = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
         Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger $quando -Settings $config -Description 'Terminimal: ZIP da configuração em Documentos\Backups\Terminal' -Force -ErrorAction Stop | Out-Null
@@ -483,7 +533,7 @@ function Set-TarefaBackup {
     }
     catch {
         Write-UiLog "Register-ScheduledTask: $($_.Exception.Message)"
-        $linha = '/Create /F /SC WEEKLY /D MON /ST 09:00 /TN "{0}" /TR "\"{1}\" {2}"' -f $NomeTarefa, $ps51, ($argumentos -replace '"', '\"')
+        $linha = '/Create /F /SC WEEKLY /D MON /ST 09:00 /TN "{0}" /TR "\"{1}\" {2}"' -f $NomeTarefa, $comando.Programa, ($comando.Argumentos -replace '"', '\"')
         try {
             $p = Start-Process -FilePath 'schtasks.exe' -ArgumentList $linha -Wait -PassThru -WindowStyle Hidden
             $criada = ($p.ExitCode -eq 0)
@@ -524,25 +574,51 @@ function Set-TarefaBackup {
     return $true
 }
 
-# Carrega o perfil num PowerShell 7 novo e mede o tempo.
+# Carrega o perfil num PowerShell 7 novo, mede o tempo e separa bloqueio do antivírus de erro.
 function Test-Instalacao {
     param([hashtable]$C)
-    $resultado = @{ PerfilOk = $null; Milissegundos = 0 }
+    $resultado = @{ PerfilOk = $null; Milissegundos = 0; Antivirus = @(); Erros = @() }
     if (-not $script:Pwsh) { return $resultado }
-    $perfil = (Join-Path $C.Config 'perfil.ps1').Replace("'", "''")
     if (-not (Test-Path -LiteralPath (Join-Path $C.Config 'perfil.ps1'))) { return $resultado }
     $anterior = $env:TERMINIMAL_SEM_CARTAO
     $env:TERMINIMAL_SEM_CARTAO = '1'
     try {
         $inicio = Get-Date
-        $r = Invoke-Pwsh (". '$perfil'; if (Get-Command backup-terminal -ErrorAction SilentlyContinue) { 'GRAFITE_OK' }")
+        $r = Invoke-Pwsh (Get-TerminimalComandoPerfil $C.Config)
         $resultado.Milissegundos = [int]((Get-Date) - $inicio).TotalMilliseconds
-        $saida = @($r.Saida | Where-Object { $_ -and $_.Trim() })
-        $resultado.PerfilOk = ($r.Codigo -eq 0) -and ($saida -contains 'GRAFITE_OK')
-        $resultado.Erros = @($saida | Where-Object { $_ -ne 'GRAFITE_OK' })
+        $partes = ConvertFrom-TerminimalPartes $r.Saida
+        $resultado.Antivirus = @($partes.Antivirus)
+        $resultado.Erros = @($partes.Erros) + @($partes.Faltam | ForEach-Object { '{0}: não está na pasta' -f $_ })
+        $resultado.PerfilOk = ($r.Codigo -eq 0) -and $partes.Carregou -and ($resultado.Antivirus.Count -eq 0) -and ($resultado.Erros.Count -eq 0)
+        if (-not $resultado.PerfilOk -and $resultado.Antivirus.Count -eq 0 -and $resultado.Erros.Count -eq 0) {
+            $resultado.Erros = @($r.Saida | Where-Object { $_ -and $_.Trim() -and $_ -notlike 'PARTE *' -and $_ -ne 'PERFIL_OK' })
+        }
     }
     finally { $env:TERMINIMAL_SEM_CARTAO = $anterior }
     return $resultado
+}
+
+# Mostra como o perfil carregou e, se algo falhou, o que fazer.
+function Write-TestePerfil {
+    param([hashtable]$Teste)
+    if ($Teste.PerfilOk) { Write-UiOk ('O perfil carrega sem erros ({0} ms)' -f $Teste.Milissegundos); return }
+    if ($Teste.Antivirus.Count -gt 0) {
+        Write-UiError ('O antivírus bloqueou: {0}' -f ($Teste.Antivirus -join ', '))
+        if ($Teste.Antivirus -notcontains 'perfil.ps1') { Write-UiInfo 'O resto do perfil funciona; só os comandos desses arquivos ficam de fora.' }
+        Write-UiWarn (Get-TerminimalDicaAntivirus)
+    }
+    if ($Teste.Erros.Count -gt 0 -or $Teste.Antivirus.Count -eq 0) {
+        Write-UiError 'O perfil deu erro ao carregar'
+        Write-UltimasLinhas $Teste.Erros
+        Write-UiWarn 'O perfil deu erro ao carregar num PowerShell novo. Veja as linhas acima e o log.'
+    }
+}
+
+# Traz os backups da 1.0.0 (Terminal Grafite, o nome antigo) para a pasta do Terminimal.
+function Move-BackupsAntigos {
+    param([hashtable]$C)
+    $movidos = Move-TerminimalDadosAntigos $C
+    if ($movidos -gt 0) { Write-UiInfo ('Backups da versão anterior (Terminal Grafite) movidos para {0}' -f (Get-TerminimalCaminhoCurto $C.Dados)) }
 }
 
 # Como estavam as chaves do Git que o instalador muda (null = não existia).
@@ -574,17 +650,29 @@ function Invoke-Desfazer {
     $tarefaAgora = (-not $C.Sandbox) -and [bool](Get-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue)
 
     Write-UiTitle ('O que vai acontecer (volta para {0})' -f $cadeia[0].Nome)
-    foreach ($item in $itens) {
-        $curto = Get-TerminimalCaminhoCurto $item.Origem
-        if ($item.Existia) { Write-UiPlanRow 'update' $item.Nome ('volta como estava: {0}' -f $curto) }
-        elseif (Test-Path -LiteralPath $item.Origem) { Write-UiPlanRow 'run' $item.Nome ('é removido (não existia antes): {0}' -f $curto) }
+    $grupos = @(
+        @{ Nome = 'Windows Terminal'; Itens = @($itens | Where-Object { $_.Nome -eq 'settings.json' }) },
+        @{ Nome = 'Perfil'; Itens = @($itens | Where-Object { $_.Nome -eq 'Perfil (pwsh)' }) },
+        @{ Nome = 'Arquivos'; Itens = @($itens | Where-Object { @('settings.json', 'Perfil (pwsh)') -notcontains $_.Nome }) }
+    )
+    foreach ($grupo in $grupos) {
+        $voltam = @($grupo.Itens | Where-Object { $_.Existia } | ForEach-Object { $_.Nome } | Select-Object -Unique)
+        $saem = @($grupo.Itens | Where-Object { -not $_.Existia -and (Test-Path -LiteralPath $_.Origem) } | ForEach-Object { $_.Nome } | Select-Object -Unique)
+        if ($grupo.Nome -eq 'Arquivos') {
+            if ($voltam.Count -gt 0) { Write-Plano 'update' 'Arquivos' ('voltam como estavam: {0}' -f (Join-Nomes $voltam)) }
+            if ($saem.Count -gt 0) { Write-Plano 'run' 'Arquivos' ('saem, porque não existiam antes: {0}' -f (Join-Nomes $saem)) }
+            continue
+        }
+        if ($voltam.Count -gt 0) { Write-UiPlanRow 'update' $grupo.Nome 'volta como estava antes da instalação' }
+        if ($saem.Count -gt 0) { Write-UiPlanRow 'run' $grupo.Nome 'sai, porque não existia antes da instalação' }
     }
     if (-not $tarefaExistia -and $tarefaAgora) { Write-UiPlanRow 'run' 'Backup automático' 'a tarefa semanal é removida' }
     if ($gitAntes -is [System.Collections.IDictionary]) { Write-UiPlanRow 'update' 'Git' 'as opções do delta voltam como estavam' }
-    Write-UiPlanRow 'skip' 'Programas e fonte' 'ficam instalados; desinstale pelo Windows se quiser'
+    if (Get-TerminimalExtraOriginal $cadeia 'politicaUsuario' '') { Write-UiPlanRow 'skip' 'Scripts locais' 'continuam liberados (RemoteSigned, só para você)' }
+    Write-UiPlanRow 'skip' 'Programas e fonte' 'ficam instalados; para tirar, use o desinstalar.bat'
     Write-UiPlanRow 'ok' 'Estado atual' 'vira outro backup antes de qualquer mudança'
     Write-Host ''
-    if ($script:UiInteractive -and -not (Read-UiConfirm 'Começar?' 's')) { return }
+    if ($script:UiInteractive -and -not (Read-UiConfirm 'Começar?' 's')) { Write-UiInfo 'Nada foi mudado.'; return }
 
     Set-UiSteps 3
     Write-UiStep 'Backup do estado atual'
@@ -646,7 +734,7 @@ $exitCode = Invoke-UiMain {
             '2|Essencial|o mesmo, sem as ferramentas extras',
             '3|Configuração|só tema, perfil e Terminal; não instala programas',
             '4|Diagnóstico|só confere; não muda nada',
-            '5|Desfazer|volta ao backup da última instalação',
+            '5|Desfazer|volta para antes da primeira instalação',
             '0|Sair|')
         if ($escolha -eq '0') { return }
         $Modo = @{ '1' = 'completa'; '2' = 'essencial'; '3' = 'config'; '4' = 'diagnostico'; '5' = 'desfazer' }[$escolha]
@@ -655,14 +743,9 @@ $exitCode = Invoke-UiMain {
     Write-Host ''
     Write-UiKeyValue 'Modo' $nomesModo[$Modo]
 
-    if ($Modo -ne 'diagnostico') {
-        $movidos = Move-TerminimalDadosAntigos $C
-        if ($movidos -gt 0) { Write-UiInfo ('Backups da versão anterior (Terminal Grafite) movidos para {0}' -f (Get-TerminimalCaminhoCurto $C.Dados)) }
-        # Uma desinstalação recente pode ter deixado arquivos para apagar no próximo login
-        if (Stop-TerminimalLimpeza $C) { Write-UiInfo 'A limpeza que a desinstalação deixou para o próximo login foi cancelada' }
-    }
-
     if ($Modo -eq 'desfazer') {
+        # Os backups da versão anterior precisam estar no lugar: é deles que sai o plano
+        Move-BackupsAntigos $C
         Invoke-Desfazer $C
         return
     }
@@ -688,19 +771,24 @@ $exitCode = Invoke-UiMain {
         Write-UiPlanRow 'skip' 'Programas' 'ficam de fora no modo de teste'
     }
     elseif ($instalaProgramas -or $diagnostico) {
-        if (-not $s.Winget) { Write-UiPlanRow 'warn' 'winget' 'não encontrado; tento registrar de novo o Instalador de Aplicativo' }
-        elseif (-not $s.Internet) { Write-UiPlanRow 'warn' 'Internet' 'sem acesso ao github.com: só a configuração será aplicada' }
+        if (-not $s.Winget) {
+            if ($diagnostico) { Write-Plano 'warn' 'winget' 'não encontrado: o instalador não consegue baixar programas' }
+            else { Write-Plano 'warn' 'winget' 'não encontrado: tento registrar de novo o Instalador de Aplicativo' }
+        }
+        elseif (-not $s.Internet) {
+            if ($diagnostico) { Write-Plano 'warn' 'Internet' 'sem acesso ao github.com: só importa para instalar' }
+            else { Write-Plano 'warn' 'Internet' 'sem acesso ao github.com: o que precisa baixar fica para depois' }
+        }
         # Com tudo instalado, uma linha basta; o que falta aparece um por um
         $basePlano = @($s.Pacotes | Where-Object { $_.Pacote.Grupo -eq 'base' })
         $basePronta = @($basePlano | Where-Object { $_.Instalado } | ForEach-Object { $_.Pacote.Nome })
         if ($basePronta.Count -gt 0) {
             $textoBase = 'já instalados: {0}' -f ($basePronta -join ', ')
             if ($basePronta.Count -eq $basePlano.Count) {
-                # Texto curto para caber em 78 colunas: "Terminal, PowerShell 7, ... e fzf"
-                $curtos = @($basePronta | ForEach-Object { $_ -replace '^Windows ', '' })
-                $textoBase = '{0} e {1}' -f (($curtos | Select-Object -SkipLast 1) -join ', '), $curtos[-1]
+                # Texto curto para caber numa linha: "Terminal, PowerShell 7, ... e fzf"
+                $textoBase = Join-Nomes @($basePronta | ForEach-Object { $_ -replace '^Windows ', '' })
             }
-            Write-UiPlanRow 'ok' 'Programas' $textoBase
+            Write-Plano 'ok' 'Programas' $textoBase
         }
         foreach ($item in @($basePlano | Where-Object { -not $_.Instalado })) {
             if ($diagnostico) { Write-UiPlanRow 'warn' $item.Pacote.Nome 'falta' }
@@ -709,8 +797,8 @@ $exitCode = Invoke-UiMain {
         if ($Modo -ne 'essencial') {
             $nomesExtras = ($extras | ForEach-Object { $_.Nome }) -join ', '
             if ($extras.Count -eq 0) { Write-UiPlanRow 'ok' 'Ferramentas' 'bat, ripgrep, fd, eza, delta, lazygit, jq e mais' }
-            elseif ($diagnostico) { Write-UiPlanRow 'warn' 'Ferramentas' ('faltam: {0}' -f $nomesExtras) }
-            else { Write-UiPlanRow 'install' 'Ferramentas' $nomesExtras }
+            elseif ($diagnostico) { Write-Plano 'warn' 'Ferramentas' ('faltam: {0}' -f $nomesExtras) }
+            else { Write-Plano 'install' 'Ferramentas' $nomesExtras }
         }
     }
     if (-not $C.Sandbox) {
@@ -718,40 +806,42 @@ $exitCode = Invoke-UiMain {
         elseif ($instalaProgramas) { Write-UiPlanRow 'install' 'Fonte' 'GeistMono Nerd Font, só para o seu usuário' }
         else { Write-UiPlanRow 'warn' 'Fonte' 'GeistMono Nerd Font falta (o modo Completa instala)' }
         if ($s.ModulosFaltando.Count -eq 0) { Write-UiPlanRow 'ok' 'Módulos' 'Terminal-Icons, PSFzf e CompletionPredictor' }
-        elseif ($instalaProgramas) { Write-UiPlanRow 'install' 'Módulos' ('no PowerShell 7: {0}' -f ($s.ModulosFaltando -join ', ')) }
-        else { Write-UiPlanRow 'warn' 'Módulos' ('faltam no PowerShell 7: {0}' -f ($s.ModulosFaltando -join ', ')) }
+        elseif ($instalaProgramas) { Write-Plano 'install' 'Módulos' ('no PowerShell 7: {0}' -f (Join-Nomes $s.ModulosFaltando)) }
+        else { Write-Plano 'warn' 'Módulos' ('faltam no PowerShell 7: {0}' -f (Join-Nomes $s.ModulosFaltando)) }
     }
 
-    if ($s.ArquivosOk) { Write-UiPlanRow 'ok' 'Arquivos' ('perfil, tema e backup em {0}' -f (Get-TerminimalCaminhoCurto $C.Config)) }
-    elseif ($diagnostico) { Write-UiPlanRow 'warn' 'Arquivos' ('diferentes desta versão: {0}' -f ($s.ArquivosDiferentes -join ', ')) }
-    else { Write-UiPlanRow 'update' 'Arquivos' ('perfil, tema e backup em {0}' -f (Get-TerminimalCaminhoCurto $C.Config)) }
+    if ($s.ArquivosOk) { Write-Plano 'ok' 'Arquivos' ('perfil, tema e backup em {0}' -f (Get-TerminimalCaminhoCurto $C.Config)) }
+    elseif ($diagnostico) { Write-Plano 'warn' 'Arquivos' ('diferentes desta versão: {0}' -f ($s.ArquivosDiferentes -join ', ')) }
+    else { Write-Plano 'update' 'Arquivos' ('perfil, tema e backup em {0}' -f (Get-TerminimalCaminhoCurto $C.Config)) }
 
-    if ($s.PerfilOk) { Write-UiPlanRow 'ok' 'Perfil' ('o PowerShell 7 já carrega o Terminimal') }
+    if ($s.PerfilOk) { Write-UiPlanRow 'ok' 'Perfil' 'o PowerShell 7 já carrega o Terminimal' }
     elseif ($diagnostico) { Write-UiPlanRow 'warn' 'Perfil' 'o $PROFILE do PowerShell 7 não carrega o perfil.ps1' }
-    elseif ($s.PerfilTemOutraCoisa) { Write-UiPlanRow 'update' 'Perfil' 'o $PROFILE passa a carregar o perfil.ps1; o atual é guardado' }
-    else { Write-UiPlanRow 'install' 'Perfil' 'o $PROFILE do PowerShell 7 passa a carregar o perfil.ps1' }
+    elseif ($s.PerfilTemOutraCoisa) { Write-Plano 'update' 'Perfil' 'o PowerShell 7 passa a carregar o Terminimal; o seu perfil atual é guardado em perfil-anterior.ps1' }
+    else { Write-UiPlanRow 'install' 'Perfil' 'o PowerShell 7 passa a carregar o Terminimal' }
 
     if ($s.TerminalOk) { Write-UiPlanRow 'ok' 'Windows Terminal' 'esquema Grafite, fonte, perfis e atalhos' }
     elseif ($diagnostico) { Write-UiPlanRow 'warn' 'Windows Terminal' 'settings.json sem o Terminimal (ou desatualizado)' }
-    else { Write-UiPlanRow 'update' 'Windows Terminal' 'esquema Grafite, fonte, perfis e atalhos' }
+    else { Write-UiPlanRow 'update' 'Windows Terminal' 'esquema Grafite, fonte, rolagem, perfis e atalhos' }
+    if ($s.ConteudoSalvo.Count -gt 0 -and -not $diagnostico) { Write-UiPlanRow 'run' 'Abas antigas' ('texto de sessões antigas sai do disco (arquivos: {0})' -f $s.ConteudoSalvo.Count) }
 
     $perguntarGit = (-not $diagnostico) -and (-not $SemGit) -and (-not $C.Sandbox) -and (-not $s.GitDeltaOk) -and ($s.Git -or ($base | Where-Object { $_.Id -eq 'Git.Git' }))
     if ($C.Sandbox -or $SemGit) { Write-UiPlanRow 'skip' 'Git' 'fica de fora nesta execução' }
-    elseif ($s.GitDeltaOk) { Write-UiPlanRow 'ok' 'Git' 'diffs com o delta' }
+    elseif ($s.GitDeltaOk) { Write-UiPlanRow 'ok' 'Git' 'diffs e conflitos com o delta' }
     elseif ($diagnostico) { Write-UiPlanRow 'skip' 'Git' 'diffs sem o delta' }
-    elseif ($perguntarGit) { Write-UiPlanRow 'ask' 'Git' 'diffs com o delta: pergunto agora' }
+    elseif ($perguntarGit) { Write-UiPlanRow 'ask' 'Git' 'diffs e conflitos com o delta: pergunto agora' }
 
     $perguntarTarefa = (-not $diagnostico) -and (-not $SemBackupAutomatico) -and (-not $C.Sandbox) -and (-not $s.Tarefa)
     if ($C.Sandbox -or $SemBackupAutomatico) { Write-UiPlanRow 'skip' 'Backup automático' 'fica de fora nesta execução' }
-    elseif ($s.Tarefa) { Write-UiPlanRow 'ok' 'Backup automático' 'toda segunda às 9h' }
+    elseif ($s.TarefaBypass -and -not $diagnostico) { Write-UiPlanRow 'update' 'Backup automático' 'a tarefa deixa de usar o modo Bypass' }
+    elseif ($s.Tarefa) { Write-UiPlanRow 'ok' 'Backup automático' 'tarefa semanal ligada' }
     elseif ($diagnostico) { Write-UiPlanRow 'skip' 'Backup automático' 'desligado' }
     else { Write-UiPlanRow 'ask' 'Backup automático' 'toda segunda às 9h: pergunto agora' }
 
     $precisaPolitica = $s.Pwsh -and (@('Restricted', 'AllSigned') -contains $s.Politica)
     if ($precisaPolitica) {
-        if ($s.PoliticaTravada) { Write-UiPlanRow 'warn' 'Política de scripts' 'definida pela empresa; o perfil pode não carregar' }
-        elseif (-not $diagnostico) { Write-UiPlanRow 'ask' 'Política de scripts' 'RemoteSigned só para você: pergunto agora' }
-        else { Write-UiPlanRow 'warn' 'Política de scripts' "$($s.Politica): o perfil não carrega" }
+        if ($s.PoliticaTravada) { Write-UiPlanRow 'warn' 'Scripts locais' 'regra da empresa; o perfil pode não carregar' }
+        elseif (-not $diagnostico) { Write-UiPlanRow 'ask' 'Scripts locais' 'liberar só para você (RemoteSigned): pergunto agora' }
+        else { Write-UiPlanRow 'warn' 'Scripts locais' "bloqueados ($($s.Politica)): o perfil não carrega" }
     }
     if (-not $s.Sudo) { Write-UiPlanRow 'skip' 'sudo do Windows' 'desligado (opcional; explico no fim)' }
     if (-not $diagnostico) { Write-UiPlanRow 'ok' 'Backup' 'o que existe hoje é copiado antes de qualquer mudança' }
@@ -761,8 +851,7 @@ $exitCode = Invoke-UiMain {
         $teste = Test-Instalacao $C
         Write-UiTitle 'Verificação'
         if ($null -eq $teste.PerfilOk) { Write-UiInfo 'O perfil não foi testado (falta o PowerShell 7 ou o perfil.ps1)' }
-        elseif ($teste.PerfilOk) { Write-UiOk ('O perfil carrega sem erros ({0} ms)' -f $teste.Milissegundos) }
-        else { Write-UiError ('O perfil deu erro ao carregar: {0}' -f (@($teste.Erros) -join ' ')) }
+        else { Write-TestePerfil $teste }
         $pendencias = @()
         if ($base.Count -gt 0) { $pendencias += 'programas' }
         if (-not $s.Fonte) { $pendencias += 'fonte' }
@@ -770,7 +859,8 @@ $exitCode = Invoke-UiMain {
         if (-not $s.ArquivosOk) { $pendencias += 'arquivos' }
         if (-not $s.PerfilOk) { $pendencias += 'perfil' }
         if (-not $s.TerminalOk) { $pendencias += 'Windows Terminal' }
-        if ($teste.PerfilOk -eq $false) { $pendencias += 'erro no perfil' }
+        if ($teste.Erros.Count -gt 0 -or ($teste.PerfilOk -eq $false -and $teste.Antivirus.Count -eq 0)) { $pendencias += 'erro no perfil' }
+        if ($teste.Antivirus.Count -gt 0) { $pendencias += 'bloqueio do antivírus' }
         if (-not $C.Sandbox -and -not $s.Sudo) {
             Write-UiInfo 'Opcional: para usar o sudo do Windows, abra Configurações › Sistema › Avançado e ligue Habilitar sudo.'
         }
@@ -779,7 +869,12 @@ $exitCode = Invoke-UiMain {
             Show-UiResult 'ok' 'Tudo certo' @('Nada para instalar ou corrigir.', "Tempo: $(Get-UiElapsed).")
         }
         else {
-            Show-UiResult 'warn' 'Há pendências' @(('Falta ou está diferente: {0}.' -f ($pendencias -join ', ')), 'Para resolver, rode instalar.bat e escolha Completa.')
+            $resolver = 'Para resolver, rode instalar.bat e escolha Completa.'
+            if ($teste.Antivirus.Count -gt 0) {
+                if ($pendencias.Count -eq 1) { $resolver = 'Reinstalar não resolve: quem libera é o TI ou o fabricante do antivírus.' }
+                else { $resolver = 'Rode instalar.bat e escolha Completa. O bloqueio quem libera é o TI.' }
+            }
+            Show-UiResult 'warn' 'Há pendências' @(('Falta ou está diferente: {0}.' -f ($pendencias -join ', ')), $resolver)
         }
         return
     }
@@ -787,11 +882,11 @@ $exitCode = Invoke-UiMain {
     # ── Perguntas, todas agora ────────────────────────────────────────
     Write-Host ''
     $script:Escolhas = @{ Git = $false; Tarefa = $false; Politica = $false; Abrir = $false }
-    if ($perguntarGit) { $script:Escolhas.Git = Read-UiConfirm 'Configurar o Git para mostrar os diffs com o delta?' 's' }
+    if ($perguntarGit) { $script:Escolhas.Git = Read-UiConfirm 'Configurar o Git para mostrar diffs e conflitos com o delta?' 's' }
     if ($perguntarTarefa) { $script:Escolhas.Tarefa = Read-UiConfirm 'Ativar o backup automático toda segunda às 9h?' 's' }
     if ($precisaPolitica -and -not $s.PoliticaTravada) { $script:Escolhas.Politica = Read-UiConfirm 'Liberar scripts locais no PowerShell 7 (RemoteSigned, só para você)?' 's' }
     if ($script:UiInteractive -and -not $C.Sandbox) { $script:Escolhas.Abrir = Read-UiConfirm 'Abrir o Terminal configurado no fim?' 's' }
-    if ($script:UiInteractive -and -not (Read-UiConfirm 'Começar?' 's')) { return }
+    if ($script:UiInteractive -and -not (Read-UiConfirm 'Começar?' 's')) { Write-UiInfo 'Nada foi mudado.'; return }
 
     # ── Etapas ────────────────────────────────────────────────────────
     $etapas = 4
@@ -801,16 +896,20 @@ $exitCode = Invoke-UiMain {
     Set-UiSteps $etapas
 
     Write-UiStep 'Backup do que existe hoje'
+    Move-BackupsAntigos $C
+    # Uma desinstalação recente pode ter deixado arquivos para apagar no próximo login
+    if (Stop-TerminimalLimpeza $C) { Write-UiInfo 'A limpeza que a desinstalação deixou para o próximo login foi cancelada' }
     $itens = New-Object System.Collections.ArrayList
     foreach ($caminho in $alvosTerminal) { [void]$itens.Add(@{ Nome = 'settings.json'; Origem = $caminho }) }
     [void]$itens.Add(@{ Nome = 'Perfil (pwsh)'; Origem = $s.Perfil })
-    $arquivosConfig = @('perfil.ps1', 'grafite.omp.json', 'backup.ps1')
+    $arquivosConfig = Get-TerminimalArquivosConfig
     if ($s.PerfilTemOutraCoisa) { $arquivosConfig += 'perfil-anterior.ps1' }
     if ($Nome -and -not (Test-Path -LiteralPath (Join-Path $C.Config 'local.ps1'))) { $arquivosConfig += 'local.ps1' }
     foreach ($nomeArquivo in $arquivosConfig) {
         [void]$itens.Add(@{ Nome = $nomeArquivo; Origem = (Join-Path $C.Config $nomeArquivo) })
     }
-    $extra = [ordered]@{ tarefaExistia = $s.TarefaExiste }
+    # Os programas entram na lista um a um, depois de instalados: o desinstalador tira só estes
+    $extra = [ordered]@{ tarefaExistia = $s.TarefaExiste; programas = @() }
     if ($script:Escolhas.Git) { $extra['git'] = Get-GitAntes }
     # A política de antes, para o desinstalador devolver
     if ($script:Escolhas.Politica -and $s.PoliticaUsuario) { $extra['politicaUsuario'] = $s.PoliticaUsuario }
@@ -831,17 +930,19 @@ $exitCode = Invoke-UiMain {
             }
             else {
                 Write-UiInfo 'Alguns programas pedem a confirmação do Windows. Clique em Sim quando aparecer.'
-                $null = Install-Pacotes $faltam
+                Install-Pacotes $faltam $pastaBackup
             }
         }
         $script:Pwsh = Find-TerminimalPwsh
 
         Write-UiStep 'Fonte'
-        Install-Fonte
+        if ($s.Fonte -or $s.Internet -or (Test-TerminimalInternet)) { Install-Fonte }
+        else { Write-UiWarn 'Sem internet: a fonte ficou de fora. Conecte e rode o instalador de novo. Até lá o Terminal usa a Cascadia Mono.' }
 
         Write-UiStep 'Módulos do PowerShell 7'
         if ($s.ModulosFaltando.Count -eq 0) { Write-UiOk 'Terminal-Icons, PSFzf e CompletionPredictor já instalados' }
-        else { Install-Modulos $s.ModulosFaltando }
+        elseif ($s.Internet -or (Test-TerminimalInternet 'https://www.powershellgallery.com')) { Install-Modulos $s.ModulosFaltando }
+        else { Write-UiWarn 'Sem internet: os módulos ficaram de fora. Conecte e rode o instalador de novo.' }
 
         # O perfil do PowerShell 7 recém-instalado só fica conhecido depois da instalação
         if (-not $s.PerfilOk -and $script:Pwsh -and -not $C.Perfil) {
@@ -859,9 +960,11 @@ $exitCode = Invoke-UiMain {
 
     Write-UiStep 'Arquivos e perfil'
     Set-Arquivos $C $s
+    if ($s.TarefaBypass -and -not $SemBackupAutomatico) { Update-TarefaBackup $C }
 
     Write-UiStep 'Windows Terminal'
-    $null = Set-Terminal $alvosTerminal $s
+    Set-Terminal $alvosTerminal $s
+    Clear-ConteudoSalvo $alvosTerminal
 
     if ($script:Escolhas.Git) {
         Write-UiStep 'Git'
@@ -877,12 +980,7 @@ $exitCode = Invoke-UiMain {
     Write-UiStep 'Verificação'
     $teste = Test-Instalacao $C
     if ($null -eq $teste.PerfilOk) { Write-UiWarn 'O perfil não foi testado porque o PowerShell 7 não foi encontrado.' }
-    elseif ($teste.PerfilOk) { Write-UiOk ('O perfil carrega sem erros ({0} ms)' -f $teste.Milissegundos) }
-    else {
-        Write-UiError 'O perfil deu erro ao carregar'
-        Write-UltimasLinhas $teste.Erros
-        Write-UiWarn 'O perfil deu erro ao carregar num PowerShell novo. Veja as linhas acima e o log.'
-    }
+    else { Write-TestePerfil $teste }
 
     # ── Resumo ────────────────────────────────────────────────────────
     $final = Get-Situacao $C $Modo -Rapido
@@ -893,7 +991,7 @@ $exitCode = Invoke-UiMain {
         if ($baseFaltando.Count -eq 0) { Write-UiRow 'Programas' ('{0} de {0}' -f $baseFinal.Count) 'ok' 'Ok' }
         else {
             Write-UiRow 'Programas' ('{0} de {1}' -f ($baseFinal.Count - $baseFaltando.Count), $baseFinal.Count) 'com pendências' 'Warn'
-            foreach ($item in $baseFaltando) { Write-UiRow ('  ' + $item.Pacote.Nome) '-' 'falta' 'Warn' }
+            foreach ($item in $baseFaltando) { Write-UiRow $item.Pacote.Nome '-' 'falta' 'Warn' }
         }
         if ($Modo -eq 'completa') {
             $faltamExtras = @(Get-Faltando $final 'extra')

@@ -54,12 +54,85 @@ Describe 'Scripts do PowerShell' {
                 Where-Object { $_.Line -notmatch '^\s*#' } | ForEach-Object { "linha $($_.LineNumber)" })
         $linhas -join '; ' | Should -BeNullOrEmpty
     }
+    It 'o perfil não executa texto como código nem acessa a internet' {
+        # São os padrões que os antivírus mais associam a ataques com PowerShell (veja docs\antivirus.md)
+        $raiz = Split-Path -Parent $PSScriptRoot
+        $proibidos = @('Invoke-Expression', 'iex', 'Invoke-RestMethod', 'irm', 'Invoke-WebRequest', 'iwr', 'curl', 'wget', 'Start-BitsTransfer', 'Add-Type', 'Invoke-Command')
+        $achados = @()
+        foreach ($arquivo in @(Get-ChildItem -Path (Join-Path $raiz 'config') -File -Filter '*.ps1')) {
+            $tokens = $null
+            $erros = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($arquivo.FullName, [ref]$tokens, [ref]$erros)
+            foreach ($c in $ast.FindAll({ param($no) $no -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                if ($proibidos -contains $c.GetCommandName()) { $achados += ('{0}:{1} {2}' -f $arquivo.Name, $c.Extent.StartLineNumber, $c.GetCommandName()) }
+            }
+            if ([System.IO.File]::ReadAllText($arquivo.FullName) -match '\[scriptblock\]::Create|DownloadString|EncodedCommand') { $achados += $arquivo.Name }
+        }
+        $achados -join '; ' | Should -BeNullOrEmpty
+    }
+    It 'todo .ps1 e .json do perfil está na lista que o instalador copia' {
+        $raiz = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $raiz 'scripts\lib\terminimal.ps1')
+        $lista = Get-TerminimalArquivosConfig
+        $pasta = @(Get-ChildItem -Path (Join-Path $raiz 'config') -File | Where-Object { $_.Name -ne 'terminal.json' } | ForEach-Object { $_.Name })
+        (@($lista) | Sort-Object) -join ',' | Should -Be (($pasta | Sort-Object) -join ',')
+    }
     It 'não tem erros do PSScriptAnalyzer' -Skip:(-not $temAnalisador) {
         $raiz = Split-Path -Parent $PSScriptRoot
         $achados = @(foreach ($pasta in 'scripts', 'config', 'tests') {
                 Invoke-ScriptAnalyzer -Path (Join-Path $raiz $pasta) -Recurse -Severity Error
             })
         ($achados | ForEach-Object { "$($_.ScriptName):$($_.Line) $($_.RuleName)" }) -join '; ' | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Segurança' {
+    It 'a fonte vem de uma versão fixa e tem o SHA-256 conferido' {
+        $texto = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\instalar.ps1'))
+        $texto | Should -Match "UrlFonte = 'https://github\.com/ryanoasis/nerd-fonts/releases/download/v[\d.]+/GeistMono\.zip'"
+        $texto | Should -Match "HashFonte = '[0-9A-F]{64}'"
+        $texto | Should -Match 'if \(\$hash -ne \$HashFonte\)'
+    }
+    It 'nada que fica no computador roda com Bypass (tarefa semanal e limpeza do próximo login)' {
+        $raiz = Split-Path -Parent $PSScriptRoot
+        foreach ($arquivo in 'scripts\instalar.ps1', 'scripts\lib\terminimal.ps1') {
+            [System.IO.File]::ReadAllText((Join-Path $raiz $arquivo)) | Should -Not -Match '-ExecutionPolicy Bypass'
+        }
+    }
+    It 'o nome e o e-mail do Git não passam pelo log' {
+        $raiz = Split-Path -Parent $PSScriptRoot
+        $achados = @()
+        foreach ($arquivo in @(Get-ChildItem -Path (Join-Path $raiz 'scripts') -Recurse -File -Filter '*.ps1')) {
+            $achados += @(Select-String -LiteralPath $arquivo.FullName -Pattern '(Invoke-UiCapture|Invoke-Filho|Invoke-ComIndicador).*user\.(name|email)' | ForEach-Object { '{0}:{1}' -f $arquivo.Name, $_.LineNumber })
+        }
+        $achados -join '; ' | Should -BeNullOrEmpty
+    }
+    It 'texto vira código só pelo ConvertTo-TerminimalLiteral' {
+        # Dobrar só o apóstrofo reto deixa passar as aspas curvas, que o PowerShell também aceita
+        $raiz = Split-Path -Parent $PSScriptRoot
+        $achados = @()
+        foreach ($arquivo in @(Get-ChildItem -Path (Join-Path $raiz 'scripts') -Recurse -File -Filter '*.ps1')) {
+            $achados += @(Select-String -LiteralPath $arquivo.FullName -SimpleMatch -Pattern '.Replace("''", "''''")' | ForEach-Object { '{0}:{1}' -f $arquivo.Name, $_.LineNumber })
+        }
+        $achados -join '; ' | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Interface' {
+    It 'as linhas fixas do plano cabem na tela' {
+        # 78 colunas: 25 até o texto (18 do nome e os espaços) e 53 para ele. Texto que varia usa a Write-Plano
+        $raiz = Split-Path -Parent $PSScriptRoot
+        $achados = @()
+        foreach ($nome in 'instalar.ps1', 'desinstalar.ps1', 'verificar.ps1') {
+            $n = 0
+            foreach ($linha in [System.IO.File]::ReadAllLines((Join-Path $raiz "scripts\$nome"))) {
+                $n++
+                foreach ($m in [regex]::Matches($linha, "Write-UiPlanRow '\w+' '([^']+)' \(?'([^']*)'")) {
+                    if ($m.Groups[1].Value.Length -gt 18 -or $m.Groups[2].Value.Length -gt 53) { $achados += ('{0}:{1}' -f $nome, $n) }
+                }
+            }
+        }
+        $achados -join '; ' | Should -BeNullOrEmpty
     }
 }
 
@@ -88,6 +161,13 @@ Describe 'Código' {
             if ([regex]::Matches($texto, '(?<![\w-])' + [regex]::Escape($nome) + '(?![\w-])').Count -lt 2) { $sobram += $nome }
         }
         $sobram -join ', ' | Should -BeNullOrEmpty
+    }
+    It 'o settings.json novo é lido de volta antes de ser gravado' {
+        $texto = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\instalar.ps1'))
+        $confere = $texto.IndexOf('ConvertFrom-TerminimalJson $json')
+        $grava = $texto.IndexOf('WriteAllText($caminho, $json')
+        $confere | Should -BeGreaterThan 0
+        $grava | Should -BeGreaterThan $confere
     }
     It 'os scripts não dependem da pasta tests (a release não tem)' {
         $raiz = Split-Path -Parent $PSScriptRoot

@@ -31,6 +31,8 @@ change goes through review and the tests.
 - **Every change to the computer is in the inventory** (`docs/inventario.md`) and comes out with
   `desinstalar.bat`. Nothing is downloaded from outside winget, the PowerShell Gallery and the
   official Nerd Fonts repository.
+- **Text that becomes code** (a path or a name written into a `.ps1`) goes through
+  `ConvertTo-TerminimalLiteral`: PowerShell also takes curly quotes as quotes.
 - **No secrets** in files, logs or tests: no passwords, tokens or personal data.
 
 ### Tests
@@ -79,6 +81,8 @@ então toda mudança passa por revisão e pelos testes.
 - **Toda mudança no computador está no inventário** (`docs/inventario.md`) e sai com o
   `desinstalar.bat`. Nada é baixado de fora do winget, da PowerShell Gallery e do repositório
   oficial do Nerd Fonts.
+- **Texto que vira código** (um caminho ou um nome gravado num `.ps1`) passa pela
+  `ConvertTo-TerminimalLiteral`: o PowerShell também aceita aspas curvas como aspas.
 - **Nada de segredos** em arquivos, logs ou testes: nem senhas, nem tokens, nem dados pessoais.
 
 ### Testes
