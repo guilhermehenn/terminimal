@@ -13,14 +13,14 @@ No começo, o desinstalador pergunta se você quer remover **Tudo** ou **Só a c
 | Pasta de configuração (.config\terminal, na sua pasta de usuário) | sai | sai |
 | Backup automático semanal | sai | sai |
 | Opções do delta no Git | saem | saem |
-| PowerShell 7, Oh My Posh, zoxide, fzf, bat, ripgrep, fd, eza, delta, lazygit, jq e fastfetch | saem | ficam |
-| Git e GitHub CLI | saem, se você confirmar | ficam |
+| PowerShell 7, Oh My Posh, zoxide, fzf, bat, ripgrep, fd, eza, delta, lazygit, jq e fastfetch | saem os que o Terminimal instalou | ficam |
+| Git e GitHub CLI | saem, se o Terminimal instalou e você confirmar | ficam |
 | Fonte GeistMono Nerd Font | sai | fica |
 | Módulos Terminal-Icons, PSFzf e CompletionPredictor | saem | ficam |
 | Windows Terminal, o programa | fica: faz parte do Windows 11 | fica |
 | Backups em Documentos\Backups\Terminal | ficam | ficam |
 
-Se você já tinha um perfil do PowerShell antes do Terminimal, ele volta para o lugar.
+O que você já tinha antes do Terminimal fica: seus programas continuam instalados, e o seu perfil do PowerShell volta para o lugar. Se a primeira instalação foi com a versão 1.1.0 ou anterior, não há registro dos programas: confira a lista antes de confirmar.
 
 ## Antes de começar
 
@@ -35,7 +35,7 @@ Se você já tinha um perfil do PowerShell antes do Terminimal, ele volta para o
 2. Se o Windows mostrar um aviso de segurança, faça como na instalação: **Mais informações** e **Executar assim mesmo**, ou **Executar**.
 3. Na pergunta **O que você quer remover?**, digite **1** (Tudo) ou **2** (Configuração) e aperte **Enter**.
 4. Confira a lista **O que vai acontecer**.
-5. Se aparecer **Remover também o Git e o GitHub CLI?**, aperte **Enter** para remover. Se você usa o Git para outras coisas, digite **n** e aperte **Enter**.
+5. Se aparecer **Remover também: Git e GitHub CLI?**, aperte **Enter** para manter os dois. Outros programas podem usar o Git. Para remover, digite **s** e aperte **Enter**.
 6. Em **Começar?**, aperte **Enter**.
 7. Clique em **Sim** sempre que o Windows perguntar se o aplicativo pode fazer alterações.
 8. No fim aparece uma caixa com o resultado:
@@ -46,7 +46,7 @@ Se você já tinha um perfil do PowerShell antes do Terminimal, ele volta para o
 ## Conferir que saiu tudo
 
 1. Abra o Terminal pelo menu **Iniciar**. Ele abre com a aparência padrão do Windows: fundo preto, sem cartão de boas-vindas, com a linha de comando **PS C:\Users\seu-nome>**.
-2. Abra **Configurações › Aplicativos › Aplicativos instalados** e procure **PowerShell 7**, **Oh My Posh** e **Git**. Se você escolheu **Tudo**, eles não aparecem mais.
+2. Abra **Configurações › Aplicativos › Aplicativos instalados** e procure **PowerShell 7** e **Oh My Posh**. Se você escolheu **Tudo**, eles não aparecem mais (a não ser que já existissem antes do Terminimal).
 3. Dê dois cliques em **desinstalar.bat** de novo. Ele deve mostrar a caixa **Nada para remover**.
 
 ## Se algo der errado

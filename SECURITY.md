@@ -8,7 +8,7 @@
 
 | Version | Gets security fixes |
 | --- | --- |
-| 1.1.x | Yes |
+| 1.2.x | Yes |
 | Earlier | No |
 
 ### Reporting a vulnerability
@@ -37,7 +37,7 @@ and whoever reported it is credited in the release notes, if they want.
 
 | Versão | Recebe correções de segurança |
 | --- | --- |
-| 1.1.x | Sim |
+| 1.2.x | Sim |
 | Anteriores | Não |
 
 ### Como avisar sobre uma falha

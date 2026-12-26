@@ -78,7 +78,8 @@ Describe 'Instalação numa pasta de teste' {
         $caixa = New-Caixa
         $r = Invoke-Instalador $caixa @('-Modo', 'config', '-Sim')
         $r.Codigo | Should -Be 0 -Because $r.Saida
-        foreach ($nome in 'perfil.ps1', 'grafite.omp.json', 'backup.ps1') {
+        $arquivos = Get-TerminimalArquivosConfig
+        foreach ($nome in $arquivos) {
             Join-Path $caixa "config-terminal\$nome" | Should -Exist
         }
         $perfil = [System.IO.File]::ReadAllText((Get-PerfilPs $caixa))
@@ -118,6 +119,8 @@ Describe 'Instalação numa pasta de teste' {
 
         $r = Invoke-Instalador $caixa @('-Modo', 'desfazer', '-Sim')
         $r.Codigo | Should -Be 0 -Because $r.Saida
+        $r.Saida | Should -Match 'Windows Terminal\s+volta como estava antes'
+        $r.Saida | Should -Match 'Arquivos\s+saem, porque não existiam antes'
         [System.IO.File]::ReadAllBytes((Get-Settings $caixa)) | Should -Be $original
         Get-PerfilPs $caixa | Should -Not -Exist
         Join-Path $caixa 'config-terminal\perfil.ps1' | Should -Not -Exist
@@ -153,6 +156,22 @@ Describe 'Instalação numa pasta de teste' {
         $null = Invoke-Instalador $caixa @('-Modo', 'desfazer', '-Sim')
         $local | Should -Not -Exist
     }
+    It '-Nome com aspa curva não vira código' {
+        $caixa = New-Caixa
+        $nome = 'Ana D' + [char]0x2019 + 'Ávila'
+        $r = Invoke-Instalador $caixa @('-Modo', 'config', '-Sim', '-Nome', $nome)
+        $r.Codigo | Should -Be 0 -Because $r.Saida
+        . (Join-Path $caixa 'config-terminal\local.ps1')
+        $NomeExibicao | Should -BeExactly $nome
+    }
+    It 'anota no backup os programas que instalou (nenhum, no modo config)' {
+        $caixa = New-Caixa
+        $null = Invoke-Instalador $caixa @('-Modo', 'config', '-Sim')
+        $lidos = Get-TerminimalBackups (Join-Path $caixa 'dados\backups')
+        $r = Get-TerminimalProgramasInstalados $lidos
+        $r.Conhecido | Should -BeTrue
+        @($r.Ids).Count | Should -Be 0
+    }
     It 'troca um settings.json quebrado por um novo e guarda o antigo' {
         $caixa = New-Caixa
         Set-Arquivo (Get-Settings $caixa) ([System.IO.File]::ReadAllText((Join-Path $script:Dados 'settings-invalido.json')))
@@ -160,6 +179,31 @@ Describe 'Instalação numa pasta de teste' {
         $r.Codigo | Should -Be 0 -Because $r.Saida
         @(Get-ChildItem -Path (Join-Path $caixa 'terminal') -Filter 'settings.json.invalido-*').Count | Should -Be 1
         (ConvertFrom-TerminimalJson ([System.IO.File]::ReadAllText((Get-Settings $caixa))))['theme'] | Should -Be 'Grafite'
+    }
+    It 'atualiza a 1.1.0: barra de rolagem, abertura do zero e conteúdo antigo fora do disco' {
+        $caixa = New-Caixa
+        Set-Arquivo (Get-Settings $caixa) ([System.IO.File]::ReadAllText((Join-Path $script:Dados 'settings-regravado.json')))
+        $salvo = Join-Path $caixa 'terminal\buffer_FD40D746-163E-444C-B9B2-6A3EA2B26722.txt'
+        $notas = Join-Path $caixa 'terminal\minhas-notas.txt'
+        Set-Arquivo $salvo 'conteúdo de uma aba'
+        Set-Arquivo $notas 'do usuário'
+        $r = Invoke-Instalador $caixa @('-Modo', 'config', '-Sim')
+        $r.Codigo | Should -Be 0 -Because $r.Saida
+        $settings = ConvertFrom-TerminimalJson ([System.IO.File]::ReadAllText((Get-Settings $caixa)))
+        $settings['firstWindowPreference'] | Should -Be 'defaultProfile'
+        $settings['profiles']['defaults']['scrollbarState'] | Should -Be 'always'
+        $salvo | Should -Not -Exist
+        $notas | Should -Exist
+    }
+    It 'respeita a pasta que o usuário trocou no perfil e não recria a antiga' {
+        $caixa = New-Caixa
+        Set-Arquivo (Get-Settings $caixa) '{ "profiles": { "list": [ { "guid": "{fcfa3686-6a35-4c97-aa3d-85520e834973}", "name": "Projetos", "startingDirectory": "C:\\Projects" } ] } }'
+        $r = Invoke-Instalador $caixa @('-Modo', 'config', '-Sim')
+        $r.Codigo | Should -Be 0 -Because $r.Saida
+        $settings = ConvertFrom-TerminimalJson ([System.IO.File]::ReadAllText((Get-Settings $caixa)))
+        @($settings['profiles']['list'] | Where-Object { $_['name'] -eq 'Projetos' })[0]['startingDirectory'] | Should -Be 'C:\Projects'
+        Join-Path $caixa 'Projetos' | Should -Not -Exist
+        Join-Path $caixa 'Trabalho' | Should -Exist
     }
     It 'sem terminal, não escreve códigos de cor' {
         $r = Invoke-Instalador (New-Caixa) @('-Modo', 'config', '-Sim')
@@ -272,6 +316,31 @@ Describe 'Aberto a partir do PowerShell 7' {
         $r = Invoke-Instalador $caixa @('-Modo', 'diagnostico', '-Sim') -PastaModulos $doSete
         $r.Codigo | Should -Be 0 -Because $r.Saida
         $r.Saida | Should -Match 'Tudo certo'
+    }
+}
+
+Describe 'backup.ps1' {
+    It 'guarda a configuração e o settings.json, também o do Terminal Preview, sem precisar de Bypass' {
+        $caixa = New-Caixa
+        Set-Arquivo (Join-Path $caixa 'config\perfil.ps1') '# perfil'
+        Copy-Item -LiteralPath (Join-Path $script:Raiz 'config\backup.ps1') -Destination (Join-Path $caixa 'config')
+        Set-Arquivo (Join-Path $caixa 'local\Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json') '{ "theme": "Grafite" }'
+        $zips = Join-Path $caixa 'zips'
+        $antes = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $caixa 'local'
+        try {
+            $saida = & $script:Exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $caixa 'config\backup.ps1') -Destino $zips 2>&1 | Out-String
+            $codigo = $LASTEXITCODE
+        }
+        finally { $env:LOCALAPPDATA = $antes }
+        $codigo | Should -Be 0 -Because $saida
+        $zip = @(Get-ChildItem -LiteralPath $zips -Filter 'terminal-*.zip')
+        $zip.Count | Should -Be 1
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $arquivo = [System.IO.Compression.ZipFile]::OpenRead($zip[0].FullName)
+        try { $nomes = @($arquivo.Entries | ForEach-Object { $_.Name }) } finally { $arquivo.Dispose() }
+        $nomes | Should -Contain 'settings.json'
+        $nomes | Should -Contain 'perfil.ps1'
     }
 }
 

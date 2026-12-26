@@ -108,9 +108,10 @@ def main() -> None:
     logo = (RAIZ / "docs/marca/assinatura-fundo-claro.svg").read_text(encoding="utf-8")
     estilo = fontes() + CSS
     for origem, destino, rodape in GUIAS:
-        corpo = markdown.markdown(preparar((RAIZ / origem).read_text(encoding="utf-8")),
-                                  extensions=["tables", "fenced_code", "sane_lists"])
-        pagina = (f'<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>{estilo}</style></head>'
+        texto = (RAIZ / origem).read_text(encoding="utf-8")
+        titulo = texto.splitlines()[0].lstrip("# ").strip()  # o nome que o leitor de PDF mostra na aba
+        corpo = markdown.markdown(preparar(texto), extensions=["tables", "fenced_code", "sane_lists"])
+        pagina = (f'<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>{html.escape(titulo)}</title><style>{estilo}</style></head>'
                   f'<body><div class="topo">{logo}<span>versão {v}</span></div>{corpo}'
                   f'<div class="rodape">{html.escape(f"Terminimal {v} · {rodape}")}</div></body></html>')
         saida = RAIZ / destino

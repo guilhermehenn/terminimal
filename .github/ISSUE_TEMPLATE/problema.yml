@@ -12,7 +12,7 @@ body:
     attributes:
       label: Terminimal version / Versão do Terminimal
       description: "It shows at the top of instalar.bat, under the name. / Aparece no topo do instalar.bat, abaixo do nome."
-      placeholder: "1.1.0"
+      placeholder: "1.2.0"
     validations:
       required: true
   - type: input

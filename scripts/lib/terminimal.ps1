@@ -8,7 +8,7 @@
 # o resultado numa variável antes de usar num pipeline ou num @(): "$x = Get-...; $x | ...".
 
 # Versão do Terminimal (aparece no instalador e no desinstalador).
-function Get-TerminimalVersao { return '1.1.0' }
+function Get-TerminimalVersao { return '1.2.0' }
 
 # GUID que o Windows Terminal dá ao perfil gerado do PowerShell 7 (o mesmo em toda máquina).
 function Get-TerminimalGuidPadrao { return '{574e775e-4f2a-5b96-ac1e-a2962a402336}' }
@@ -55,6 +55,14 @@ function Get-TerminimalCaminhoCurto {
         return '~' + $Caminho.Substring($casa.Length)
     }
     return $Caminho
+}
+
+# Um texto como literal do PowerShell, já com as aspas simples em volta. O PowerShell aceita como aspa
+# simples também as curvas (U+2018, U+2019, U+201A e U+201B), que o celular e o Word põem sozinhos:
+# todas são dobradas, senão um nome como o de Joana D’Arc fecharia o texto e o resto viraria código.
+function ConvertTo-TerminimalLiteral {
+    param([string]$Texto)
+    return "'" + ($Texto -replace "['\u2018\u2019\u201A\u201B]", '$0$0') + "'"
 }
 
 # ---------------------------------------------------------------- caminhos e sistema
@@ -250,20 +258,28 @@ function Get-TerminimalResultadoWinget {
         0 { return 'ok' }
         -1978335189 { return 'ja-instalado' }     # UPDATE_NOT_APPLICABLE
         -1978335135 { return 'ja-instalado' }     # PACKAGE_ALREADY_INSTALLED
+        -1978334963 { return 'ja-instalado' }     # INSTALL_ALREADY_INSTALLED (outra versão)
+        -1978334962 { return 'ja-instalado' }     # INSTALL_DOWNGRADE (a instalada é mais nova)
         -1978334967 { return 'reiniciar' }        # REBOOT_REQUIRED_TO_FINISH
+        -1978334965 { return 'reiniciar' }        # REBOOT_INITIATED
         -1978334966 { return 'reiniciar-antes' }  # REBOOT_REQUIRED_FOR_INSTALL
         -1978334969 { return 'rede' }             # INSTALL_NO_NETWORK
         -1978335224 { return 'rede' }             # DOWNLOAD_FAILED
         -1978334961 { return 'politica' }         # INSTALL_BLOCKED_BY_POLICY
+        -1978335174 { return 'politica' }         # BLOCKED_BY_POLICY (o winget todo, por Política de Grupo)
         -1978335212 { return 'nao-encontrado' }   # NO_APPLICATIONS_FOUND
         -1978335210 { return 'nao-encontrado' }   # MULTIPLE_APPLICATIONS_FOUND
         -1978334964 { return 'cancelado' }        # INSTALL_CANCELLED_BY_USER
         -1978334975 { return 'em-uso' }           # INSTALL_PACKAGE_IN_USE
         -1978334974 { return 'em-uso' }           # INSTALL_INSTALL_IN_PROGRESS
+        -1978334973 { return 'em-uso' }           # INSTALL_FILE_IN_USE
+        -1978334959 { return 'em-uso' }           # INSTALL_PACKAGE_IN_USE_BY_APPLICATION
         -1978335163 { return 'fonte' }            # SOURCE_OPEN_FAILED
         -1978335162 { return 'fonte' }            # SOURCE_AGREEMENTS_NOT_ACCEPTED
         -1978335167 { return 'fonte' }            # PACKAGE_AGREEMENTS_NOT_ACCEPTED
         -1978334971 { return 'disco' }            # INSTALL_DISK_FULL
+        -1978335215 { return 'hash' }             # INSTALLER_HASH_MISMATCH
+        -1978334957 { return 'sem-suporte' }      # INSTALL_SYSTEM_NOT_SUPPORTED
     }
     return 'erro'
 }
@@ -285,6 +301,8 @@ function Get-TerminimalDicaWinget {
         'em-uso' { return 'O programa está aberto ou outra instalação está em andamento. Feche e rode o instalador de novo.' }
         'fonte' { return 'As fontes do winget estão com problema. Num Terminal de administrador, rode: winget source reset --force' }
         'disco' { return 'Falta espaço em disco. Libere espaço e rode o instalador de novo.' }
+        'hash' { return 'O arquivo publicado não bate com o registro do winget, o que é comum logo depois de uma versão nova. Rode o instalador de novo amanhã.' }
+        'sem-suporte' { return "Este Windows não é compatível com $Id. O que não depende dele continua funcionando." }
         'reiniciar-antes' { return 'O Windows precisa reiniciar antes desta instalação. Reinicie e rode o instalador de novo.' }
     }
     return "Para ver a mensagem completa, rode: winget install --id $Id --exact"
@@ -532,6 +550,7 @@ function Resolve-TerminimalMarcadores {
 }
 
 # ---------------------------------------------------------------- settings.json do Terminal
+
 # Compara dois valores lidos de JSON pelo conteúdo: a ordem das chaves e as chaves com null não
 # contam, e 11 é igual a 11.0. O Windows Terminal regrava o settings.json do jeito dele (ordem
 # alfabética, "icon": null), e isso não deve parecer uma configuração diferente.
@@ -569,7 +588,6 @@ function Test-TerminimalIgual {
     if ($numA -and $numB) { return ([double]$A -eq [double]$B) }
     return ([string]$A -ceq [string]$B)
 }
-
 
 # A lista de perfis do settings.json, no formato novo ou no antigo.
 function Get-TerminimalListaPerfis {
@@ -773,7 +791,84 @@ function Merge-TerminimalSettings {
     return $r
 }
 
+# As pastas iniciais (Projetos, Trabalho) que algum perfil do Terminal ainda usa. Quem trocou a pasta
+# do perfil não precisa que o instalador crie a antiga de novo.
+function Get-TerminimalPastasUsadas {
+    param([string[]]$Pastas, $Settings)
+    $usadas = New-Object System.Collections.Generic.List[string]
+    foreach ($pasta in $Pastas) {
+        $padrao = '%USERPROFILE%\' + (Split-Path -Leaf $pasta)
+        foreach ($mapa in $Settings) {
+            $lista = Get-TerminimalPropriedade (Get-TerminimalPropriedade $mapa 'profiles') 'list' @()
+            $inicio = @($lista | ForEach-Object { [string](Get-TerminimalPropriedade $_ 'startingDirectory') })
+            if ($inicio -contains $padrao -or $inicio -contains $pasta) { $usadas.Add($pasta); break }
+        }
+    }
+    return , $usadas
+}
+
+# Os arquivos em que o Windows Terminal guarda, em texto puro, o conteúdo das abas para restaurar na
+# próxima abertura (buffer_{guid}.txt e elevated_{guid}.txt, ao lado do settings.json).
+function Get-TerminimalConteudoSalvo {
+    param([string[]]$Terminais)
+    $achados = New-Object System.Collections.Generic.List[string]
+    foreach ($caminho in $Terminais) {
+        $pasta = Split-Path -Parent $caminho
+        if (-not (Test-Path -LiteralPath $pasta)) { continue }
+        foreach ($arquivo in @(Get-ChildItem -LiteralPath $pasta -File -Filter '*.txt' -ErrorAction SilentlyContinue)) {
+            if ($arquivo.Name -match '^(buffer|elevated)_\{?[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?\.txt$') { $achados.Add($arquivo.FullName) }
+        }
+    }
+    return , $achados
+}
+
 # ---------------------------------------------------------------- perfil do PowerShell
+
+# Os arquivos que vão para a pasta de configuração (~\.config\terminal).
+function Get-TerminimalArquivosConfig {
+    return , @('perfil.ps1', 'perfil-visual.ps1', 'perfil-comandos.ps1', 'perfil-rede.ps1', 'perfil-dados.ps1', 'grafite.omp.json', 'backup.ps1')
+}
+
+# O comando que carrega o perfil num PowerShell 7 novo e conta como ficou cada parte dele: linhas
+# "PARTE arquivo=ok|falta|antivirus|erro: ..." e PERFIL_OK se o perfil.ps1 rodou. Sem try em volta: ele
+# faria um erro sem importância parar o perfil no meio, o que não acontece no uso normal. Numa linha
+# só e sem aspas duplas, por causa do Invoke-Pwsh.
+function Get-TerminimalComandoPerfil {
+    param([string]$PastaConfig)
+    $perfil = ConvertTo-TerminimalLiteral ([System.IO.Path]::Combine($PastaConfig, 'perfil.ps1'))
+    $modelo = @'
+$TerminimalPartes = $null; $Error.Clear(); . CAMINHO;
+if ($TerminimalPartes) { foreach ($p in $TerminimalPartes.GetEnumerator()) { 'PARTE ' + $p.Key + '=' + $p.Value }; 'PERFIL_OK' }
+elseif (Get-Command Write-UiLinha -ErrorAction Ignore) { 'PARTE perfil.ps1=erro: é de outra versão do Terminimal. Rode instalar.bat -Modo config' }
+elseif ($Error.Count -gt 0) {
+$f = $Error[0]; if ($f.ErrorRecord) { $f = $f.ErrorRecord };
+if ($f.FullyQualifiedErrorId -match '^(ScriptContainedMaliciousContent|ScriptHasAdminBlockedContent)') { 'PARTE perfil.ps1=antivirus' }
+else { 'PARTE perfil.ps1=erro: ' + $f.Exception.Message } }
+'@
+    return ($modelo -replace "`r?`n", ' ').Replace('CAMINHO', $perfil)
+}
+
+# Lê a saída do comando acima.
+function ConvertFrom-TerminimalPartes {
+    param([string[]]$Linhas)
+    $r = @{ Carregou = $false; Antivirus = @(); Faltam = @(); Erros = @() }
+    foreach ($linha in $Linhas) {
+        $texto = ([string]$linha).Trim()
+        if ($texto -eq 'PERFIL_OK') { $r.Carregou = $true; continue }
+        if ($texto -notmatch '^PARTE ([^=]+)=(.*)$') { continue }
+        $arquivo = $Matches[1]
+        $estado = $Matches[2]
+        if ($estado -eq 'antivirus') { $r.Antivirus += $arquivo }
+        elseif ($estado -eq 'falta') { $r.Faltam += $arquivo }
+        elseif ($estado -ne 'ok') { $r.Erros += ('{0}: {1}' -f $arquivo, ($estado -replace '^erro: ', '')) }
+    }
+    return $r
+}
+
+# O que fazer quando o antivírus bloqueia o perfil. O caminho é a liberação por quem cuida dele.
+function Get-TerminimalDicaAntivirus {
+    return 'O bloqueio é um alarme falso do antivírus, e reinstalar não resolve. Não desligue a proteção: peça ao TI (ou ao fabricante) para analisar os arquivos. O passo a passo está em https://github.com/guilhermehenn/terminimal/blob/main/docs/antivirus.md'
+}
 
 # A linha que o $PROFILE ganha. Dentro da pasta do usuário fica com $HOME, para funcionar
 # mesmo se o perfil for copiado para outra máquina.
@@ -783,9 +878,11 @@ function New-TerminimalPonteiro {
     $alvo = [System.IO.Path]::Combine($PastaConfig, 'perfil.ps1')
     $casa = [Environment]::GetFolderPath('UserProfile')
     if ($casa -and $alvo.StartsWith($casa + '\', [StringComparison]::OrdinalIgnoreCase)) {
-        return '. "$HOME' + $alvo.Substring($casa.Length) + '"'
+        $resto = $alvo.Substring($casa.Length)
+        # Entre aspas duplas, $ e crase teriam outro sentido
+        if ($resto -notmatch '[$`\u201C\u201D\u201E]') { return '. "$HOME' + $resto + '"' }
     }
-    return '. "' + $alvo + '"'
+    return '. ' + (ConvertTo-TerminimalLiteral $alvo)
 }
 
 # A linha que carrega o perfil.ps1: o caminho entre aspas duplas (pode ter apóstrofo), entre
@@ -916,6 +1013,19 @@ function New-TerminimalBackup {
     return $pasta
 }
 
+# Anota no backup desta instalação um programa que o winget acabou de instalar. O que já estava no
+# computador não entra: não é do Terminimal, e o desinstalador não pode tirá-lo.
+function Add-TerminimalProgramaInstalado {
+    param([string]$PastaBackup, [string]$Id)
+    $arquivo = Join-Path $PastaBackup 'manifesto.json'
+    $manifesto = ConvertFrom-TerminimalJson ([System.IO.File]::ReadAllText($arquivo))
+    $programas = New-Object System.Collections.ArrayList
+    foreach ($p in $manifesto['extra']['programas']) { if ($p) { [void]$programas.Add([string]$p) } }
+    if ($programas -notcontains $Id) { [void]$programas.Add($Id) }
+    $manifesto['extra']['programas'] = $programas
+    [System.IO.File]::WriteAllText($arquivo, (ConvertTo-TerminimalJson $manifesto), (New-Object System.Text.UTF8Encoding($false)))
+}
+
 # Backups com manifesto, do mais novo para o mais antigo.
 function Get-TerminimalBackups {
     param([string]$Raiz)
@@ -1039,7 +1149,7 @@ function Move-TerminimalDadosAntigos {
 
 # ---------------------------------------------------------------- Git
 
-# As chaves do Git que deixam os diffs com o delta.
+# As chaves do Git que deixam os diffs e os conflitos com o delta.
 function Get-TerminimalGitConfig {
     return [ordered]@{
         'core.pager'             = 'delta'
@@ -1049,6 +1159,31 @@ function Get-TerminimalGitConfig {
         'delta.syntax-theme'     = 'ansi'
         'merge.conflictStyle'    = 'zdiff3'
     }
+}
+
+# O estilo zdiff3 (o conflito mostra também a versão original) existe desde o Git 2.35. Num Git mais
+# antigo, esse valor faz o merge parar com erro.
+function Test-TerminimalGitZdiff3 {
+    param([string]$TextoVersao)
+    if ($TextoVersao -notmatch '(\d+)\.(\d+)') { return $false }
+    $maior = [int]$Matches[1]
+    $menor = [int]$Matches[2]
+    return (($maior -gt 2) -or ($maior -eq 2 -and $menor -ge 35))
+}
+
+# O Git já tem nome e e-mail? Só responde sim ou não: os valores são dados pessoais e não passam pelo
+# log, que as pessoas mandam para pedir ajuda.
+function Test-TerminimalIdentidadeGit {
+    $anterior = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        foreach ($chave in 'user.name', 'user.email') {
+            $valor = & git config --global --get $chave 2>$null
+            if (-not $valor) { return $false }
+        }
+        return $true
+    }
+    finally { $ErrorActionPreference = $anterior }
 }
 
 # ---------------------------------------------------------------- desinstalação
@@ -1115,6 +1250,39 @@ function Get-TerminimalArquivosFonte {
     return , $lista
 }
 
+# O caminho é um link (junção ou link simbólico) para outro lugar?
+function Test-TerminimalLink {
+    param($Item)
+    return (@('Junction', 'SymbolicLink') -contains [string](Get-TerminimalPropriedade $Item 'LinkType'))
+}
+
+# Apaga um arquivo ou uma pasta inteira sem entrar em links: de um link sai só ele, nunca o que está
+# do outro lado. Não depende de como cada versão do Remove-Item -Recurse trata os links.
+function Remove-TerminimalArvore {
+    param([Parameter(Mandatory = $true)][string]$Caminho)
+    $item = Get-Item -LiteralPath $Caminho -Force -ErrorAction Stop
+    if ($item -is [System.IO.DirectoryInfo]) {
+        if (Test-TerminimalLink $item) { [System.IO.Directory]::Delete($item.FullName, $false); return }
+        foreach ($filho in @(Get-ChildItem -LiteralPath $item.FullName -Force -ErrorAction Stop)) { Remove-TerminimalArvore $filho.FullName }
+    }
+    Remove-Item -LiteralPath $item.FullName -Force -ErrorAction Stop
+}
+
+# Os programas que o Terminimal instalou, pelo que cada instalação anotou no backup dela. Os outros já
+# estavam no computador e não são dele. Conhecido é $false se alguma instalação não anotou (feita
+# antes da 1.2.0) ou se não há registro: aí não dá para saber.
+function Get-TerminimalProgramasInstalados {
+    param($Backups)
+    $ids = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $instalacoes = @($Backups | Where-Object { $_.Tipo -eq 'instalacao' })
+    $conhecido = $instalacoes.Count -gt 0
+    foreach ($b in $instalacoes) {
+        if (-not ($b.Extra -is [System.Collections.IDictionary]) -or -not $b.Extra.Contains('programas')) { $conhecido = $false; continue }
+        foreach ($id in $b.Extra['programas']) { [void]$ids.Add([string]$id) }
+    }
+    return @{ Conhecido = $conhecido; Ids = @($ids) }
+}
+
 # Arquivos em uso (uma fonte aberta pelo Terminal, um módulo carregado) saem no próximo login:
 # grava um script que apaga a lista e depois se apaga, e o registra no RunOnce do usuário. Se o
 # Terminimal for instalado de novo antes disso, o script não apaga nada.
@@ -1124,10 +1292,10 @@ function Register-TerminimalLimpeza {
     $linhas.Add('# Terminimal: termina a desinstalação no próximo login (arquivos que estavam em uso).')
     $linhas.Add('# Se o Terminimal foi instalado de novo, não apaga nada. No fim, este arquivo se apaga.')
     # Toda instalação começa gravando um backup em Dados\backups: se a pasta voltou, o Terminimal também
-    $marca = (Join-Path $C.Dados 'backups').Replace("'", "''")
-    $linhas.Add("if (-not (Test-Path -LiteralPath '$marca')) {")
+    $marca = ConvertTo-TerminimalLiteral (Join-Path $C.Dados 'backups')
+    $linhas.Add("if (-not (Test-Path -LiteralPath $marca)) {")
     foreach ($alvo in $Caminhos) {
-        $linhas.Add(("    Remove-Item -LiteralPath '{0}' -Recurse -Force -ErrorAction SilentlyContinue" -f $alvo.Replace("'", "''")))
+        $linhas.Add(('    Remove-Item -LiteralPath {0} -Recurse -Force -ErrorAction SilentlyContinue' -f (ConvertTo-TerminimalLiteral $alvo)))
     }
     $linhas.Add('}')
     $linhas.Add('Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue')
@@ -1136,7 +1304,8 @@ function Register-TerminimalLimpeza {
     [System.IO.File]::WriteAllText($C.Limpeza, (($linhas -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
     if (-not $C.Sandbox) {
         $ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $comando = '"{0}" -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{1}"' -f $ps51, $C.Limpeza
+        # RemoteSigned basta: o script é criado aqui, não vem da internet
+        $comando = '"{0}" -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "{1}"' -f $ps51, $C.Limpeza
         $chave = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
         if (-not (Test-Path -Path $chave)) { New-Item -Path $chave -Force | Out-Null }
         New-ItemProperty -Path $chave -Name 'TerminimalLimpeza' -Value $comando -PropertyType String -Force | Out-Null

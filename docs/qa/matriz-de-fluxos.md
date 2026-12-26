@@ -1,4 +1,4 @@
-# Matriz de fluxos · QA do Terminimal 1.1.0
+# Matriz de fluxos · QA do Terminimal
 
 Cinco frentes de QA, cada uma com os fluxos possíveis e onde cada fluxo é coberto. "Automático"
 são os testes do `testar.bat` (rodam no Windows PowerShell 5.1 e no PowerShell 7 e no CI);
@@ -154,8 +154,124 @@ ser por cima (as chaves do Terminimal mandam, as outras ficam) e os atalhos fica
 O `settings.json` real desse PC virou o arquivo de teste `tests/dados/settings-regravado.json`, com
 dois testes novos. Simulado em Python sobre esse arquivo: em dia e idempotente.
 
-### O que falta
+**Conferido depois:** os testes da 1.1.0 passaram no GitHub, no Windows PowerShell 5.1 e no 7, e a
+release foi publicada em 22/12/2026.
 
-1. `testar.bat`, com os testes novos.
-2. `verificar.bat` da versão corrigida: deve dar 0 avisos sem mudar nada, porque a junção nova
-   reconhece o `settings.json` como o Terminal o deixou.
+## Rodada 4 · 1.2.0
+
+Três problemas relatados no uso: Terminal sem barra de rolagem, sessão restaurada ao abrir e perfil
+bloqueado por um antivírus (visto no Bitdefender).
+
+| Fluxo | Cobertura | Rodada 4 |
+|---|---|---|
+| Barra de rolagem: do zero e com `hidden` de antes | Automático + Verificação | testes novos |
+| Abrir do zero, com os quatro valores que o Terminal aceita | Automático + Verificação | 4 testes novos |
+| Atualizar o `settings.json` real da 1.1.0: só muda a barra e a abertura | Automático + simulação em Python | teste novo; simulação ok |
+| Conteúdo de abas no disco é apagado; outros `.txt` da pasta ficam | Automático | testes novos |
+| Conteúdo de abas de administrador (arquivo com proteção a mais) | Manual | a rodar no PC |
+| Pasta do perfil Projetos trocada pelo usuário | Automático + simulação em Python | testes novos; simulação ok |
+| Perfil: todas as partes e todos os comandos | Automático + Verificação | teste novo |
+| Uma parte bloqueada pelo antivírus (simulada) não derruba as outras | Automático | teste novo |
+| Parte com erro de sintaxe aparece como erro, não como antivírus | Automático | teste novo |
+| `perfil.ps1` que não abre é acusado | Automático | teste novo |
+| Prompt do Oh My Posh sem `Invoke-Expression`, inclusive com acento no caminho | Automático (programa de mentira) | 3 testes novos |
+| `z`, `zi` e registro das pastas no zoxide | Automático (programa de mentira) | 2 testes novos |
+| Nenhum comando do perfil executa texto como código ou acessa a internet | Automático | teste novo |
+| Máquina com o antivírus: abrir o Terminal com a 1.2.0 | Manual | a rodar |
+
+### Achados da rodada 4
+
+| # | Quem | Achado | Correção |
+|---|---|---|---|
+| 1 | Windows | O valor `visible` da barra de rolagem recolhe a barra para um traço; só `always` a mantém inteira | `scrollbarState: always` |
+| 2 | Windows | O Terminal regrava `persistedWindowLayout` como `persistedLayoutAndContent`; procurar só o nome antigo não corrigiria quem já instalou | O valor passa a ser imposto, qualquer que seja o de antes |
+| 3 | Cybersegurança | A restauração gravava o conteúdo das abas em texto puro (`buffer_*.txt` e `elevated_*.txt`), o que pode incluir senhas e dados de clientes | Restauração desligada; o instalador apaga os arquivos |
+| 4 | Cybersegurança | O perfil juntava num arquivo só `Invoke-Expression`, consulta a um site de IP, Base64, área de transferência e portas de rede. Somados, parecem um ataque | Sem `Invoke-Expression` e sem site externo; o resto separado por assunto |
+| 5 | Suporte | Com o perfil bloqueado, a pessoa via só um erro em inglês, e o diagnóstico mandava reinstalar | Aviso com o nome do arquivo e o próximo passo; `docs/antivirus.md` |
+| 6 | QA 1 | Quem trocou a pasta do perfil Projetos perdia a mudança a cada atualização | A pasta só é definida em perfis novos |
+| 7 | QA 2 | O comando de teste com `try` em volta faria um erro sem importância parar o perfil no meio | Leitura do último erro, sem `try` |
+| 8 | QA 3 | Com acento no nome do usuário, o Oh My Posh escreve o caminho de outro jeito | O perfil acha o script pela pasta de cache; teste novo |
+
+O Bitdefender não informa qual trecho causou o bloqueio, e ele não foi testado aqui. A confirmação sai
+do teste numa máquina com ele.
+
+## Rodada 5 · Revisão completa da 1.2.0
+
+Design, código, segurança e arquivos do projeto, revistos antes da publicação. Os achados e as
+correções estão em [revisao-1.2.md](../revisao-1.2.md#4-revisão-completa-antes-da-publicação).
+
+| Fluxo | Quem | Cobertura | Rodada 5 |
+|---|---|---|---|
+| Nome e caminho com aspas curvas, cifrão e crase não viram código | QA 1 | Automático | 9 testes novos |
+| Fonte com versão fixa e SHA-256 conferido | QA 1 | Automático (o código) + hash conferido no arquivo real | teste novo; hash ok |
+| Nome e e-mail do Git fora do log | QA 1 | Automático | teste novo |
+| Tarefa semanal e limpeza do próximo login sem `Bypass` | QA 1 | Automático (o código e o `backup.ps1` com `RemoteSigned`) | testes novos |
+| Tarefa de quem já instalou é ajustada sem mudar dia e hora | QA 1 | Manual | a rodar no PC |
+| Link dentro da pasta de configuração: o destino fica | QA 2 | Automático | 2 testes novos |
+| Programas que já existiam ficam; sem registro, avisa e lista todos | QA 2 | Automático (a regra); a remoção pelo winget é manual | testes novos; a rodar no PC |
+| Plano do desinstalador fala de tudo o que sai | QA 2 | Automático | teste novo |
+| Pastas lembradas pelo zoxide vão para a cópia em ZIP | QA 2 | Automático | teste novo |
+| Desfazer: plano agrupado | QA 2 | Automático | teste novo |
+| Sem internet: avisa e segue | QA 2 | Manual | a rodar no PC |
+| Linhas do plano em 78 colunas | QA 3 | Automático (textos fixos) + telas desenhadas em Python | teste novo; telas ok |
+| `jsonclip` não muda data, número, acento nem lista de um item | QA 3 | Automático | 2 testes novos |
+| `deb64` com texto inválido | QA 3 | Automático | teste novo |
+| Backup com o Terminal Preview | QA 3 | Automático | teste novo |
+
+### Check final por área
+
+| Quem | O que conferiu | Resultado |
+|---|---|---|
+| CTO | Risco de atualizar a partir da 1.1.0, volta atrás e dependências externas | ok: a atualização muda só o previsto; o Pester fica na versão 5 |
+| Gerente de Produto | O desinstalar cumpre o que promete e nada muda antes da confirmação | ok, com a remoção seletiva a confirmar num PC |
+| Especialista em Windows | Tarefa agendada, RunOnce, links, política de execução, Terminal Preview | ok no código; tarefa ajustada a confirmar no PC |
+| Engenheiro de Software | Sintaxe, variáveis, parâmetros, código morto, Windows PowerShell 5.1 | ok |
+| Designer | Alinhamento, largura e contraste | ok: 78 colunas; sugestão de comando de 2,8 para 4,1 |
+| UX/UI | Textos do plano, perguntas, padrão seguro no Enter, mensagens de saída | ok |
+| Cybersegurança | Texto que vira código, downloads, dados pessoais em log, permissões, workflows | ok; assinatura de código fica para uma versão futura |
+| Suporte | Relatório com versão, mensagens com próximo passo, guia do antivírus | ok |
+| QA 1 | Entrada, opções e segurança | ok no que roda aqui; testes no Windows a rodar |
+| QA 2 | Instalar, atualizar, desfazer e desinstalar | ok no que roda aqui; testes no Windows a rodar |
+| QA 3 | Perfil, comandos, telas e backup | ok no que roda aqui; testes no Windows a rodar |
+
+"No que roda aqui" quer dizer análise de sintaxe e de variáveis, simulações em Python e leitura do
+código. Os testes do Pester rodam no `testar.bat` e no CI.
+
+## Rodada 6 · Última revisão antes da publicação
+
+Comparação com o que está publicado (1.1.0) e uma passada por área, agora também com dados, APIs, marketing e
+buscadores. Os achados e as correções estão em
+[revisao-1.2.md](../revisao-1.2.md#última-revisão-no-dia-da-publicação).
+
+| Fluxo | Quem | Cobertura | Rodada 6 |
+|---|---|---|---|
+| Oito códigos do winget que caíam em "erro" | QA 1 | Automático + tabela oficial da Microsoft | 8 casos novos; tabela ok |
+| Cada resultado do winget tem uma dica com próximo passo | QA 1 | Automático | 2 resultados novos |
+| Programa que já existia ou cuja instalação falhou não entra no registro do desinstalador | QA 4 | Automático (o registro); com o winget é manual | teste novo; a rodar no PC |
+| Git anterior ao 2.35 não recebe `zdiff3` | QA 2 | Automático (a regra) | 5 casos novos |
+| `settings.json` novo lido de volta antes de gravar | QA 2 | Automático (o código) | teste novo |
+| Atualizar da 1.1.0 e atualizar de novo | QA 3 | Automático + simulação em Python | sem mudança desde a rodada 5 |
+| Desfazer e desinstalar | QA 4 | Automático; a remoção pelo winget é manual | textos corrigidos; a rodar no PC |
+| README, guias, links, imagens e os dois ZIPs | QA 5 | Conferência por script | ok |
+
+### Check final por área
+
+| Quem | O que conferiu | Resultado |
+|---|---|---|
+| CTO | Risco, dependências externas e volta atrás | ok: atualizar muda só o previsto, e a 1.1.0 continua disponível |
+| Gerente de Produto | O que a pessoa ganha está claro antes de baixar | corrigido: comandos, atalhos e ilustração no README |
+| Gerente de Marketing | Mensagem da versão e textos de divulgação | ok: só promessas que o código cumpre |
+| Engenheiro de Software | Git antigo, gravação do `settings.json`, código morto | corrigido |
+| Engenheiro Frontend | Perfil, prompt, tema e as telas em 78 colunas | ok |
+| Designer | Alinhamento do resumo, ilustração e paleta | corrigido o alinhamento |
+| UX/UI | Perguntas, menu e nomes das ações | corrigidos Desfazer e a pergunta do Git |
+| Especialista em APIs | winget, Oh My Posh, PowerShell Gallery e Nerd Fonts | corrigidos os códigos de saída do winget |
+| Engenheiro de Dados | Junção do `settings.json`, idempotência, JSON e acentos | corrigida a ordem de conferir e gravar |
+| DBA | Backup, retenção, volta atrás e registro do que foi instalado (não há banco de dados) | corrigido: o programa só entra no registro depois de instalado |
+| GitHub e deploy | Workflows, regras, ações fixadas, release imutável, atestado | ok |
+| Windows (MVP) | Tarefa agendada, política de execução, Terminal Preview, Windows 10 | ok no código; a confirmar no PC |
+| Cybersegurança | Downloads, logs, permissões e o que os documentos públicos revelam | ok |
+| SEO | Título, descrição, tópicos, texto alternativo e links | corrigido: título de primeiro nível e imagem descrita |
+| 5 QAs | As linhas da tabela acima | ok no que roda aqui; testes no Windows a rodar |
+
+"No que roda aqui" tem o mesmo sentido da rodada 5.

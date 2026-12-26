@@ -6,7 +6,8 @@
 # Uso:  desinstalar.bat [-Modo <modo>] [-Sim] [-ManterGit] [-Detalhes] [-SemCor] [-Ajuda]
 #
 # Modos:
-#   tudo      configuração, programas, fonte e módulos (o Windows Terminal fica: é do Windows)
+#   tudo      configuração, programas, fonte e módulos (o Windows Terminal fica: é do Windows).
+#             Os programas que você já tinha antes do Terminimal também ficam
 #   config    só a configuração; programas, fonte e módulos ficam
 #
 # Opções:
@@ -132,9 +133,11 @@ function Get-Ancestrais {
 
 # Levanta o que o Terminimal deixou nesta máquina.
 function Get-SituacaoDesinstalar {
-    param([hashtable]$C, [string]$ModoAtual)
+    param([hashtable]$C, [string]$ModoAtual, $Backups = $null)
     $s = @{}
     $s.Sandbox = [bool]$C.Sandbox
+    # O resumo final reaproveita os registros lidos no começo: nessa hora eles já foram apagados
+    $s.Backups = $Backups
 
     # Windows Terminal: só os settings.json que têm algo do Terminimal
     $s.Terminais = @()
@@ -175,15 +178,16 @@ function Get-SituacaoDesinstalar {
     # Configuração, dados do instalador e as pastas Projetos e Trabalho (só se estiverem vazias)
     $s.Config = Test-Path -LiteralPath $C.Config
     $s.Dados = @(@($C.Dados, $C.DadosAntigos) | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
-    $s.PastasVazias = @($C.Pastas | Where-Object { (Test-Path -LiteralPath $_) -and (@(Get-ChildItem -LiteralPath $_ -Force).Count -eq 0) })
+    $s.PastasVazias = @($C.Pastas | Where-Object { (Test-Path -LiteralPath $_) -and (@(Get-ChildItem -LiteralPath $_ -Force).Count -eq 0) -and -not (Test-TerminimalLink (Get-Item -LiteralPath $_ -Force)) })
+    $s.ConteudoSalvo = Get-TerminimalConteudoSalvo $s.Terminais
 
     # Tarefa agendada, Git e política de scripts (só no Windows de verdade)
     $s.Tarefa = $false
     $s.Git = [ordered]@{}
     $s.Politica = ''
     if (-not $s.Sandbox) {
-        $todos = Get-TerminimalBackups (Join-Path $C.Dados 'backups')
-        $cadeia = Get-TerminimalCadeiaDesfazer $todos
+        if ($null -eq $s.Backups) { $s.Backups = Get-TerminimalBackups (Join-Path $C.Dados 'backups') }
+        $cadeia = Get-TerminimalCadeiaDesfazer $s.Backups
         $s.Tarefa = [bool](Get-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue)
         if (Test-UiCommand 'git') {
             $atual = [ordered]@{}
@@ -203,19 +207,28 @@ function Get-SituacaoDesinstalar {
     $s.Fonte = @()
     $s.FonteRegistro = @()
     $s.Programas = @()
+    $s.ProgramasSeus = @()
+    $s.ProgramasConhecidos = $false
     $s.DadosProgramas = @()
     if ($ModoAtual -eq 'tudo') {
         $modulos = Get-TerminimalModulosInstalados $C.Modulos
         $s.Modulos = @($modulos)
         $fontes = Get-TerminimalArquivosFonte $C.Fontes
         $s.Fonte = @($fontes)
-        $s.DadosProgramas = @($C.DadosProgramas | Where-Object { Test-Path -LiteralPath $_ })
         if (-not $s.Sandbox) {
             $s.FonteRegistro = @(Get-FonteRegistro)
             $loja = [bool](Get-AppxPackage -Name 'Microsoft.PowerShell' -ErrorAction SilentlyContinue)
             $programas = Get-ProgramasRemoviveis
-            $s.Programas = @($programas | Where-Object { (Test-TerminimalPacote $_) -or ($_.Id -eq 'Microsoft.PowerShell' -and $loja) })
+            $presentes = @($programas | Where-Object { (Test-TerminimalPacote $_) -or ($_.Id -eq 'Microsoft.PowerShell' -and $loja) })
+            # Só sai o que o Terminimal instalou. Sem esse registro (instalação antiga), sai o que houver
+            $nossos = Get-TerminimalProgramasInstalados $s.Backups
+            $s.ProgramasConhecidos = $nossos.Conhecido
+            $s.Programas = @($presentes | Where-Object { -not $nossos.Conhecido -or $nossos.Ids -contains $_.Id })
+            $s.ProgramasSeus = @($presentes | Where-Object { $nossos.Conhecido -and $nossos.Ids -notcontains $_.Id })
         }
+        # Os dados do Oh My Posh e do zoxide ficam se o programa é seu (a pasta tem o nome do comando)
+        $comandosSeus = @($s.ProgramasSeus | ForEach-Object { $_.Comando })
+        $s.DadosProgramas = @($C.DadosProgramas | Where-Object { (Test-Path -LiteralPath $_) -and $comandosSeus -notcontains (Split-Path -Leaf $_) })
     }
 
     $s.Algo = $s.Config -or $s.Tarefa -or ($s.Git.Count -gt 0) -or [bool]$s.Politica -or
@@ -225,29 +238,13 @@ function Get-SituacaoDesinstalar {
 
 # ---------------------------------------------------------------- etapas
 
-# Mostra uma lista de nomes como "a, b e c", quebrada em linhas que cabem ao lado do plano.
-function Write-PlanoNomes {
-    param([string]$Acao, [string]$Titulo, [string[]]$Nomes)
-    $texto = $Nomes[-1]
-    if ($Nomes.Count -gt 1) { $texto = '{0} e {1}' -f (($Nomes | Select-Object -SkipLast 1) -join ', '), $Nomes[-1] }
-    $linhas = Split-UiText $texto ($script:UiWidth - 26)
-    $primeira = $true
-    foreach ($linha in $linhas) {
-        if ($primeira) { Write-UiPlanRow $Acao $Titulo $linha; $primeira = $false; continue }
-        Write-UiLog "plano:   $linha"
-        Write-UiPart (' ' * (4 + $script:UiGlyphWidth + 1 + 19))
-        Write-UiPart $linha 'Dim'
-        Write-Host ''
-    }
-}
-
 # Apaga um arquivo ou uma pasta. Devolve 'removido', 'ausente' ou 'preso' (em uso agora: entra
 # na lista do que sai no próximo login).
 function Remove-Caminho {
     param([string]$Caminho)
     if (-not (Test-Path -LiteralPath $Caminho)) { return 'ausente' }
     try {
-        Remove-Item -LiteralPath $Caminho -Recurse -Force -ErrorAction Stop
+        Remove-TerminimalArvore $Caminho
         return 'removido'
     }
     catch {
@@ -300,6 +297,10 @@ function New-CopiaDesinstalacao {
             $copia = 'dados-{0}' -f $i
             Copy-Item -LiteralPath $pasta -Destination (Join-Path $temp $copia) -Recurse
             $origens.Add(('{0}\  <-  {1}' -f $copia, $pasta))
+        }
+        foreach ($pasta in @($Situacao.DadosProgramas | Where-Object { (Split-Path -Leaf $_) -eq 'zoxide' })) {
+            Copy-Item -LiteralPath $pasta -Destination (Join-Path $temp 'zoxide') -Recurse
+            $origens.Add(('zoxide\  <-  {0}' -f $pasta))
         }
         $leia = @(
             ('Terminimal · cópia feita antes da desinstalação, em {0}.' -f (Get-Date -Format 'dd/MM/yyyy HH:mm')),
@@ -361,8 +362,9 @@ function Remove-ConfigDados {
         $mudou = $true
     }
     foreach ($pasta in $Situacao.Dados) {
-        [void](Remove-Caminho $pasta)
-        Write-UiOk ('Dados do instalador apagados ({0})' -f (Get-TerminimalCaminhoCurto $pasta))
+        $r = Remove-Caminho $pasta
+        if ($r -eq 'preso') { Write-UiInfo ('{0}: parte dos arquivos está em uso e sai no próximo login' -f (Get-TerminimalCaminhoCurto $pasta)) }
+        else { Write-UiOk ('Dados do instalador apagados ({0})' -f (Get-TerminimalCaminhoCurto $pasta)) }
         $mudou = $true
     }
     foreach ($pasta in $Situacao.PastasVazias) {
@@ -488,7 +490,7 @@ function Remove-Programa {
 function Remove-Programas {
     param($Situacao)
     if ($Situacao.Sandbox) { Write-UiInfo 'Os programas ficam de fora no modo de teste' }
-    elseif ($Situacao.Programas.Count -eq 0) { Write-UiOk 'Nenhum dos programas estava instalado' }
+    elseif ($Situacao.Programas.Count -eq 0) { Write-UiOk 'Nenhum programa para remover' }
     else {
         Write-UiInfo 'Alguns programas pedem a confirmação do Windows. Clique em Sim quando aparecer.'
         foreach ($p in $Situacao.Programas) { Remove-Programa $p }
@@ -532,18 +534,20 @@ $exitCode = Invoke-UiMain {
 
     # ── Plano ─────────────────────────────────────────────────────────
     Write-UiTitle 'O que vai acontecer'
-    Write-UiPlanRow 'ok' 'Cópia de segurança' ('antes de tudo, um ZIP em {0}' -f (Get-TerminimalCaminhoCurto $C.Backups))
+    Write-Plano 'ok' 'Cópia de segurança' ('antes de tudo, um ZIP em {0}' -f (Get-TerminimalCaminhoCurto $C.Backups))
     if ($s.Terminais.Count -gt 0) { Write-UiPlanRow 'run' 'Windows Terminal' 'volta ao padrão do Windows (o programa fica)' }
+    if ($s.ConteudoSalvo.Count -gt 0) { Write-UiPlanRow 'run' 'Abas antigas' ('texto de sessões antigas sai do disco (arquivos: {0})' -f $s.ConteudoSalvo.Count) }
     foreach ($p in $s.Perfis) {
         if ($p.Edicao -eq '7' -and $s.PerfilAnterior) { Write-UiPlanRow 'run' 'Perfil' 'volta o do PowerShell 7 que você tinha antes' }
         elseif ($p.Edicao -eq '7') { Write-UiPlanRow 'run' 'Perfil' 'o PowerShell 7 deixa de carregar o Terminimal' }
         else { Write-UiPlanRow 'run' 'Perfil' 'o Windows PowerShell deixa de carregar o Terminimal' }
     }
-    if ($s.Config) { Write-UiPlanRow 'run' 'Configuração' ('a pasta {0} é apagada' -f (Get-TerminimalCaminhoCurto $C.Config)) }
+    if ($s.Config) { Write-Plano 'run' 'Configuração' ('a pasta {0} é apagada' -f (Get-TerminimalCaminhoCurto $C.Config)) }
     if ($s.Dados.Count -gt 0) { Write-UiPlanRow 'run' 'Dados' 'os backups do instalador são apagados' }
+    if ($s.PastasVazias.Count -gt 0) { Write-UiPlanRow 'run' 'Pastas vazias' ('{0} (sem nada dentro) saem' -f (Join-Nomes @($s.PastasVazias | ForEach-Object { Split-Path -Leaf $_ }))) }
     if ($s.Tarefa) { Write-UiPlanRow 'run' 'Backup automático' 'a tarefa semanal sai; os ZIPs já feitos ficam' }
     if ($s.Git.Count -gt 0) { Write-UiPlanRow 'run' 'Git' 'as opções do delta saem' }
-    if ($s.Politica) { Write-UiPlanRow 'run' 'Política de scripts' 'volta como estava antes do Terminimal' }
+    if ($s.Politica) { Write-UiPlanRow 'run' 'Scripts locais' 'a política volta como estava antes do Terminimal' }
     $perguntarGit = $false
     if ($Modo -eq 'tudo') {
         if ($s.Modulos.Count -gt 0) { Write-UiPlanRow 'run' 'Módulos' 'Terminal-Icons, PSFzf e CompletionPredictor' }
@@ -551,25 +555,29 @@ $exitCode = Invoke-UiMain {
         if ($s.Sandbox) { Write-UiPlanRow 'skip' 'Programas' 'ficam de fora no modo de teste' }
         elseif ($s.Programas.Count -gt 0) {
             $nomes = @($s.Programas | ForEach-Object { $_.Nome })
-            Write-PlanoNomes 'run' 'Programas' $nomes
-            $perguntarGit = @($s.Programas | Where-Object { $IdsGit -contains $_.Id }).Count -gt 0
-            if ($perguntarGit) { Write-UiPlanRow 'ask' 'Git e GitHub CLI' 'saem também? pergunto agora' }
+            Write-Plano 'run' 'Programas' (Join-Nomes $nomes)
+            if (-not $s.ProgramasConhecidos) { Write-Plano 'warn' 'Confira a lista' 'sem registro do que você já tinha antes do Terminimal, saem todos esses' }
+            $doGit = @($s.Programas | Where-Object { $IdsGit -contains $_.Id } | ForEach-Object { $_.Nome })
+            $perguntarGit = $doGit.Count -gt 0
+            if ($perguntarGit) { Write-UiPlanRow 'ask' (Join-Nomes $doGit) 'removo também? pergunto agora' }
             $temPwsh = @($s.Programas | Where-Object { $_.Id -eq 'Microsoft.PowerShell' }).Count -gt 0
             if ($temPwsh -and (@(Get-Ancestrais) -contains 'pwsh.exe')) {
                 Write-UiPlanRow 'warn' 'Esta janela' 'abriu pelo PowerShell 7 e pode fechar no fim'
             }
         }
+        if ($s.ProgramasSeus.Count -gt 0) { Write-Plano 'skip' 'Ficam' ('{0}, que você já tinha antes' -f (Join-Nomes @($s.ProgramasSeus | ForEach-Object { $_.Nome }))) }
+        if ($s.DadosProgramas.Count -gt 0) { Write-UiPlanRow 'run' 'Cache e histórico' 'do Oh My Posh e das pastas lembradas pelo zoxide' }
     }
     else { Write-UiPlanRow 'skip' 'Programas' 'programas, fonte e módulos ficam' }
     Write-Host ''
 
     # ── Perguntas ─────────────────────────────────────────────────────
     if ($perguntarGit) {
-        Write-UiInfo 'Se você usa o Git para outras coisas (fora do Terminimal), responda n.'
-        $script:Escolhas.Git = Read-UiConfirm 'Remover também o Git e o GitHub CLI?' 's'
+        Write-UiInfo 'Outros programas podem usar o Git. Na dúvida, aperte Enter e ele fica.'
+        $script:Escolhas.Git = Read-UiConfirm ('Remover também: {0}?' -f (Join-Nomes $doGit)) 'n'
         if (-not $script:Escolhas.Git) { $s.Programas = @($s.Programas | Where-Object { $IdsGit -notcontains $_.Id }) }
     }
-    if ($script:UiInteractive -and -not (Read-UiConfirm 'Começar?' 's')) { return }
+    if ($script:UiInteractive -and -not (Read-UiConfirm 'Começar?' 's')) { Write-UiInfo 'Nada foi mudado.'; return }
 
     # ── Etapas ────────────────────────────────────────────────────────
     if ($Modo -eq 'tudo') { Set-UiSteps 8 } else { Set-UiSteps 5 }
@@ -584,6 +592,7 @@ $exitCode = Invoke-UiMain {
         Remove-Item -LiteralPath $caminho -Force
         Write-UiOk ('Aparência e atalhos de volta ao padrão ({0})' -f (Get-TerminimalCaminhoCurto $caminho))
     }
+    Clear-ConteudoSalvo $s.Terminais
 
     Write-UiStep 'Perfil do PowerShell'
     Remove-Perfis $s
@@ -606,7 +615,7 @@ $exitCode = Invoke-UiMain {
     }
 
     # ── Resumo ────────────────────────────────────────────────────────
-    $final = Get-SituacaoDesinstalar $C $Modo
+    $final = Get-SituacaoDesinstalar $C $Modo $s.Backups
     Write-UiTitle 'Resumo'
     if ($final.Terminais.Count -eq 0) { Write-UiRow 'Windows Terminal' 'aparência e atalhos' 'padrão' 'Ok' } else { Write-UiRow 'Windows Terminal' 'aparência e atalhos' 'pendente' 'Warn' }
     if ($final.Perfis.Count -eq 0) { Write-UiRow 'Perfil' 'PowerShell' 'sem o Terminimal' 'Ok' } else { Write-UiRow 'Perfil' 'PowerShell' 'pendente' 'Warn' }
@@ -614,7 +623,7 @@ $exitCode = Invoke-UiMain {
     elseif ($script:Presos.Count -gt 0) { Write-UiRow 'Configuração' (Get-TerminimalCaminhoCurto $C.Config) 'no próximo login' 'Warn' }
     else { Write-UiRow 'Configuração' (Get-TerminimalCaminhoCurto $C.Config) 'pendente' 'Warn' }
     if (-not $s.Sandbox) {
-        if (-not $final.Tarefa) { Write-UiRow 'Backup automático' 'tarefa semanal' 'removida' 'Ok' } else { Write-UiRow 'Backup automático' 'tarefa semanal' 'pendente' 'Warn' }
+        if (-not $final.Tarefa) { Write-UiRow 'Backup semanal' 'tarefa agendada' 'removida' 'Ok' } else { Write-UiRow 'Backup semanal' 'tarefa agendada' 'pendente' 'Warn' }
         if ($final.Git.Count -eq 0) { Write-UiRow 'Git' 'opções do delta' 'removidas' 'Ok' } else { Write-UiRow 'Git' 'opções do delta' 'pendentes' 'Warn' }
     }
     if ($Modo -eq 'tudo') {
@@ -623,9 +632,10 @@ $exitCode = Invoke-UiMain {
         if (-not $s.Sandbox) {
             $total = $s.Programas.Count
             $ficaram = $final.Programas.Count
-            if ($ficaram -eq 0) { Write-UiRow 'Programas' ('{0} de {0}' -f $total) 'removidos' 'Ok' }
+            if ($total -eq 0) { Write-UiRow 'Programas' 'nenhum para remover' 'ok' 'Ok' }
+            elseif ($ficaram -eq 0) { Write-UiRow 'Programas' ('{0} de {0}' -f $total) 'removidos' 'Ok' }
             else { Write-UiRow 'Programas' ('{0} de {1}' -f ($total - $ficaram), $total) 'com pendências' 'Warn' }
-            foreach ($p in $final.Programas) { Write-UiRow ('  ' + $p.Nome) '-' 'ficou' 'Warn' }
+            foreach ($p in $final.Programas) { Write-UiRow $p.Nome '-' 'ficou' 'Warn' }
         }
     }
 

@@ -1,4 +1,4 @@
-Terminimal 1.1.0 · o terminal do Windows 11, pronto em um clique
+Terminimal 1.2.0 · o terminal do Windows 11, pronto em um clique
 =================================================================
 
 Deixa o Terminal do Windows 11 pronto para trabalhar: visual escuro (esquema
@@ -14,12 +14,29 @@ INSTALAR
   Abra o guia "Como instalar.pdf" e siga os passos.
   Resumo: dois cliques em instalar.bat, digite 1 (Completa) e aperte Enter.
 
+DEPOIS DE INSTALAR
+  Feche todas as janelas do Terminal e abra de novo. Alguns comandos novos:
+    z nome           vai para uma pasta que você já usou
+    ll               lista os arquivos com ícones
+    hist texto       procura no histórico de comandos
+    testa host 443   testa se uma porta responde
+    jsonclip         formata o JSON que você copiou
+  E alguns atalhos:
+    Ctrl+R           procura um comando antigo
+    Ctrl+Shift+Z     amplia o painel atual
+    Ctrl+Shift+S     salva o texto da tela num arquivo
+  A lista completa: https://github.com/guilhermehenn/terminimal/blob/main/README.pt-BR.md
+
 CONFERIR
   Dois cliques em verificar.bat. No fim deve aparecer "Tudo certo".
 
 DESINSTALAR
   Abra o guia "Como desinstalar.pdf".
   Resumo: dois cliques em desinstalar.bat e escolha o que remover.
+
+SE O ANTIVÍRUS BLOQUEAR
+  Não desligue o antivírus. Veja o que fazer (e o que mandar ao TI) em
+  https://github.com/guilhermehenn/terminimal/blob/main/docs/antivirus.md
 
 AJUDA
   Cada execução grava um registro na pasta scripts\logs.

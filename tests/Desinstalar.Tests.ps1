@@ -88,10 +88,13 @@ Describe 'Desinstalação numa pasta de teste' {
     It 'tira o que a instalação pôs e guarda uma cópia em ZIP' {
         $caixa = New-Caixa
         $null = Invoke-Instalador $caixa @('-Modo', 'config', '-Sim')
+        $salvo = Join-Path $caixa 'terminal\buffer_FD40D746-163E-444C-B9B2-6A3EA2B26722.txt'
+        Set-Arquivo $salvo 'conteúdo de uma aba'
         $r = Invoke-Desinstalador $caixa @('-Modo', 'config', '-Sim')
         $r.Codigo | Should -Be 0 -Because $r.Saida
         $r.Saida | Should -Match 'Terminimal removido'
         Get-Settings $caixa | Should -Not -Exist
+        $salvo | Should -Not -Exist
         Get-PerfilPs $caixa | Should -Not -Exist
         foreach ($pasta in 'config-terminal', 'dados', 'Projetos', 'Trabalho') { Join-Path $caixa $pasta | Should -Not -Exist }
         $copias = Get-Copias $caixa
@@ -145,8 +148,24 @@ Describe 'Desinstalação numa pasta de teste' {
         $r = Invoke-Desinstalador $caixa @('-Modo', 'tudo', '-Sim')
         $r.Codigo | Should -Be 0 -Because $r.Saida
         foreach ($p in 'modulos7\PSFzf', 'modulos51', 'fontes\GeistMonoNerdFont-Regular.otf', 'programas\zoxide') { Join-Path $caixa $p | Should -Not -Exist }
+        # O plano avisa antes, e as pastas lembradas pelo zoxide vão para a cópia
+        $r.Saida | Should -Match 'Cache e histórico'
+        $r.Saida | Should -Match 'Pastas vazias'
+        $copias = Get-Copias $caixa
+        Get-EntradasZip $copias[0].FullName | Should -Contain 'zoxide/db.zo'
         Join-Path $caixa 'modulos7\Outro' | Should -Exist
         Join-Path $caixa 'fontes\JetBrainsMono-Regular.ttf' | Should -Exist
+    }
+    It 'não apaga o que está do outro lado de um link' {
+        $caixa = New-Caixa
+        $null = Invoke-Instalador $caixa @('-Modo', 'config', '-Sim')
+        $fora = New-Caixa
+        Set-Arquivo (Join-Path $fora 'meu.txt') 'meu'
+        $null = New-Item -ItemType Junction -Path (Join-Path $caixa 'config-terminal\atalho') -Target $fora
+        $r = Invoke-Desinstalador $caixa @('-Modo', 'config', '-Sim')
+        $r.Codigo | Should -Be 0 -Because $r.Saida
+        Join-Path $caixa 'config-terminal' | Should -Not -Exist
+        Join-Path $fora 'meu.txt' | Should -Exist
     }
     It 'mantém as pastas Projetos e Trabalho que têm arquivos' {
         $caixa = New-Caixa
